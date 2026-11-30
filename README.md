@@ -16,7 +16,7 @@ StockFlow tracks products across multiple warehouses, handles purchase orders fr
 
 **Live demo: [stockflow-ap0c.onrender.com](https://stockflow-ap0c.onrender.com)**. It runs on free hosting, so the first visit after a quiet spell can take about a minute while the server wakes up. Sign-up is closed, so use the [demo logins](#demo-logins).
 
-> **Status:** in active development, version **0.4.0**. Authentication, role-based access, the database schema with demo data, products, warehouses with stock and transfers, purchase orders, sales orders with PDF invoices, customers and suppliers, the audit log, dashboard charts and reports, browser tests that run in CI, a live deployment, and an AI chat assistant are done (see [Roadmap](#roadmap)).
+> **Status:** in active development, version **0.5.0**. Authentication, role-based access, the database schema with demo data, products, warehouses with stock and transfers, purchase orders, sales orders with PDF invoices, customers and suppliers, the audit log, dashboard charts and reports, browser tests that run in CI, a live deployment, and an AI chat assistant are done (see [Roadmap](#roadmap)).
 
 ## Tech stack
 
@@ -657,7 +657,7 @@ Progress is tracked on the [project board](https://github.com/users/qhao15/proje
 - [x] Browser tests in CI, and the server prepared for hosting ([#44](https://github.com/qhao15/stockflow/pull/44))
 - [x] Live deployment: one time zone for all dates, logins after a password reset, real visitor addresses ([#45](https://github.com/qhao15/stockflow/pull/45))
 
-**[v0.5 Updates](https://github.com/qhao15/stockflow/milestone/5)**
+**[v0.5 AI assistant](https://github.com/qhao15/stockflow/milestone/5)** · released as [v0.5.0](https://github.com/qhao15/stockflow/releases/tag/v0.5.0)
 
 - [x] Chatbot assistant: answers questions with a free AI model through read-only lookups that follow each role's permissions ([#38](https://github.com/qhao15/stockflow/issues/38))
 
