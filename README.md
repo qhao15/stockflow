@@ -16,7 +16,7 @@ StockFlow tracks products across multiple warehouses, handles purchase orders fr
 
 **Live demo: [stockflow-ap0c.onrender.com](https://stockflow-ap0c.onrender.com)**. It runs on free hosting, so the first visit after a quiet spell can take about a minute while the server wakes up. Sign-up is closed, so use the [demo logins](#demo-logins).
 
-> **Status:** in active development, version **0.4.0**. Authentication, role-based access, the database schema with demo data, products, warehouses with stock and transfers, purchase orders, sales orders with PDF invoices, customers and suppliers, the audit log, dashboard charts and reports, browser tests that run in CI, a live deployment, and an AI chat assistant are done (see [Roadmap](#roadmap)).
+> **Status:** in active development, version **0.5.0**. Authentication, role-based access, the database schema with demo data, products, warehouses with stock and transfers, purchase orders, sales orders with PDF invoices, customers and suppliers, the audit log, dashboard charts and reports, browser tests that run in CI, a live deployment, and an AI chat assistant are done (see [Roadmap](#roadmap)).
 
 ## Tech stack
 
@@ -27,6 +27,7 @@ StockFlow tracks products across multiple warehouses, handles purchase orders fr
 | Database | MySQL 8 / MariaDB 10.4+ (via `mysql2`)                 |
 | Auth     | JSON Web Tokens (`jsonwebtoken`), `bcryptjs` password hashing |
 | Testing  | Node.js test runner (API and services), Playwright (browser) |
+| Mobile   | Flutter, for the customer app (planned, v0.6)          |
 
 ## Features
 
@@ -87,7 +88,11 @@ StockFlow tracks products across multiple warehouses, handles purchase orders fr
 
 ### Coming soon
 
-- **Updating**: more updates are being planned.
+- **Customer app** (Flutter, Android first, see [v0.6](https://github.com/qhao15/stockflow/milestone/6)):
+  - Customers sign in with their own login. Staff invite them from the customer's page, and there is no open sign-up.
+  - Customers browse products with their sale price and availability (no cost prices or exact stock), send orders, and follow their status.
+  - They also see their order history, download invoices, and keep their contact details up to date.
+  - A customer's order waits as **Pending** until Staff confirm it and pick the warehouse. Only then is the stock taken, through the usual stock ledger.
 
 ### Stock traceability
 
@@ -331,6 +336,7 @@ stockflow/
 │   │   └── index.js            # Entry point: checks .env, prepares the database, starts the server
 │   └── tests/                  # API and service tests against MySQL, incl. concurrency (npm test)
 ├── e2e/                        # Playwright browser tests (npm run test:e2e)
+├── mobile/                     # (planned, v0.6) Flutter customer app
 ├── ERD.md                      # Entity Relationship Diagram
 ├── SECURITY.md                 # How to report a vulnerability
 ├── scripts/wait-for-api.js     # Lets `npm run dev` start the frontend once the API is up
@@ -651,7 +657,14 @@ Progress is tracked on the [project board](https://github.com/users/qhao15/proje
 - [x] Browser tests in CI, and the server prepared for hosting ([#44](https://github.com/qhao15/stockflow/pull/44))
 - [x] Live deployment: one time zone for all dates, logins after a password reset, real visitor addresses ([#45](https://github.com/qhao15/stockflow/pull/45))
 
-**[v0.5 Updates](https://github.com/qhao15/stockflow/milestone/5)**
+**[v0.5 AI assistant](https://github.com/qhao15/stockflow/milestone/5)** · released as [v0.5.0](https://github.com/qhao15/stockflow/releases/tag/v0.5.0)
 
 - [x] Chatbot assistant: answers questions with a free AI model through read-only lookups that follow each role's permissions ([#38](https://github.com/qhao15/stockflow/issues/38))
-- [ ] Updating ([#39](https://github.com/qhao15/stockflow/issues/39))
+
+**[v0.6 Customer app](https://github.com/qhao15/stockflow/milestone/6)**
+
+- [ ] Customer accounts: Staff invite customers, who then sign in ([#50](https://github.com/qhao15/stockflow/issues/50))
+- [ ] Customer API: products, the customer's own orders, invoices and profile ([#51](https://github.com/qhao15/stockflow/issues/51))
+- [ ] Customer orders: pending until Staff confirm or reject them ([#52](https://github.com/qhao15/stockflow/issues/52))
+- [ ] Flutter customer app in `mobile/` ([#53](https://github.com/qhao15/stockflow/issues/53))
+- [ ] Customer app: tests, CI and docs ([#54](https://github.com/qhao15/stockflow/issues/54))
