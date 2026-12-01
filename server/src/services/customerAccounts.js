@@ -60,7 +60,7 @@ export function validateInvite(body) {
   const name = String(body.name ?? '').trim();
   const email = String(body.email ?? '').trim().toLowerCase();
   if (!name || name.length > 100) return { error: 'Name is required (max 100 characters)' };
-  if (!EMAIL_RE.test(email) || email.length > 255) return { error: 'Please enter a valid email' };
+  if (email.length > 255 || !EMAIL_RE.test(email)) return { error: 'Please enter a valid email' };
   return { values: { name, email } };
 }
 
