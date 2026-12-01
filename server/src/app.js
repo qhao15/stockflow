@@ -18,6 +18,8 @@ import salesOrdersRouter from './routes/salesOrders.js';
 import auditLogsRouter from './routes/auditLogs.js';
 import reportsRouter from './routes/reports.js';
 import chatRouter from './routes/chat.js';
+import customerAuthRouter from './routes/customerAuth.js';
+import customerAppRouter from './routes/customerApp.js';
 import { apiLimiter } from './auth/rateLimit.js';
 import swaggerUi from 'swagger-ui-express';
 import { openApiSpec } from './docs/openapi.js';
@@ -31,7 +33,10 @@ const clientDist = fileURLToPath(new URL('../../client/dist', import.meta.url));
 const trustProxy = Number(process.env.TRUST_PROXY ?? 1);
 app.set('trust proxy', Number.isInteger(trustProxy) && trustProxy >= 0 ? trustProxy : 1);
 
-app.use(cors({ origin: process.env.CLIENT_URL || 'http://localhost:5173' }));
+// CLIENT_URL: the web app's address, or several separated by commas (e.g. also the Flutter web
+// build while developing the customer app).
+const allowedOrigins = (process.env.CLIENT_URL || 'http://localhost:5173').split(',').map((o) => o.trim()).filter(Boolean);
+app.use(cors({ origin: allowedOrigins.length === 1 ? allowedOrigins[0] : allowedOrigins }));
 app.use(express.json());
 
 app.use('/api/health', healthRouter);
@@ -49,6 +54,9 @@ app.use('/api/sales-orders', salesOrdersRouter);
 app.use('/api/audit-logs', auditLogsRouter);
 app.use('/api/reports', reportsRouter);
 app.use('/api/chat', chatRouter);
+// The customer app: its own logins, which the staff routes above refuse.
+app.use('/api/customer/auth', customerAuthRouter);
+app.use('/api/customer', customerAppRouter);
 
 // The API documentation: /api/docs to read and try it, /api/openapi.json for tools.
 app.get('/api/openapi.json', apiLimiter, (req, res) => res.json(openApiSpec));

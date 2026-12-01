@@ -11,6 +11,10 @@ export const AUDIT_ENTITIES = [
 ];
 export const AUDIT_ACTIONS = [
   'create', 'update', 'delete', 'import', 'adjust', 'transfer', 'approve', 'receive', 'cancel', 'password_change',
+  // Customer app logins, logged on their customer: an invite (or a new code) and its acceptance.
+  'invite', 'accept_invite',
+  // Orders from the customer app.
+  'confirm', 'reject',
 ];
 
 // Never stored, whatever the caller passes.
@@ -43,8 +47,12 @@ export function diff(before, after) {
 
 const clean = (changes) => Object.fromEntries(Object.entries(changes ?? {}).filter(([key]) => !SECRET.test(key)));
 
-// Who is acting, from the request: the logged-in user and their IP address.
-export const auditContext = (req) => ({ userId: req.user?.id ?? null, ip: req.ip ?? null });
+// Who is acting, from the request: the logged-in staff user or customer login, and their IP address.
+export const auditContext = (req) => ({
+  userId: req.user?.id ?? null,
+  customerAccountId: req.customerAccount?.id ?? null,
+  ip: req.ip ?? null,
+});
 
 // Writes one audit row on `conn`. Pass before/after records (the changed fields are
 // worked out), or `changes` directly for actions like a transfer. An update that changed
@@ -53,9 +61,9 @@ export async function audit(conn, ctx, { action, entity, entityId = null, label 
   const values = changes ? clean(changes) : diff(before, after);
   if (action === 'update' && Object.keys(values).length === 0) return false;
   await conn.query(
-    `INSERT INTO audit_logs (user_id, action, entity_type, entity_id, entity_label, changes, ip_address, created_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, NOW())`,
-    [ctx.userId, action, entity, entityId, label ? String(label).slice(0, 150) : null,
+    `INSERT INTO audit_logs (user_id, customer_account_id, action, entity_type, entity_id, entity_label, changes, ip_address, created_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, NOW())`,
+    [ctx.userId ?? null, ctx.customerAccountId ?? null, action, entity, entityId, label ? String(label).slice(0, 150) : null,
       Object.keys(values).length ? JSON.stringify(values) : null, ctx.ip ? String(ctx.ip).slice(0, 45) : null]
   );
   return true;
@@ -102,9 +110,9 @@ export async function listAuditLogs(query, { offset = 0, limit = 50 } = {}) {
   const whereSql = where.length ? `WHERE ${where.join(' AND ')}` : '';
 
   const [rows] = await pool.query(
-    `SELECT a.id, a.user_id, u.name AS user_name, u.email AS user_email, a.action, a.entity_type, a.entity_id,
-            a.entity_label, a.changes, a.ip_address, a.created_at
-     FROM audit_logs a LEFT JOIN users u ON u.id = a.user_id
+    `SELECT a.id, a.user_id, u.name AS user_name, u.email AS user_email, a.customer_account_id, ca.name AS account_name,
+            ca.email AS account_email, a.action, a.entity_type, a.entity_id, a.entity_label, a.changes, a.ip_address, a.created_at
+     FROM audit_logs a LEFT JOIN users u ON u.id = a.user_id LEFT JOIN customer_accounts ca ON ca.id = a.customer_account_id
      ${whereSql} ORDER BY a.id DESC LIMIT ? OFFSET ?`,
     [...params, limit, offset]
   );
@@ -114,6 +122,8 @@ export async function listAuditLogs(query, { offset = 0, limit = 50 } = {}) {
     rows: rows.map((r) => ({
       id: r.id,
       user: r.user_id ? { id: r.user_id, name: r.user_name, email: r.user_email } : null,
+      // Set instead of user when a customer did it in the app.
+      customerAccount: r.customer_account_id ? { id: r.customer_account_id, name: r.account_name, email: r.account_email } : null,
       action: r.action,
       entity: r.entity_type,
       entityId: r.entity_id,

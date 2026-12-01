@@ -31,6 +31,9 @@ export async function requireAuth(req, res, next) {
   } catch {
     return res.status(401).json({ message: 'Session expired, please log in again' });
   }
+  // A customer app login is never a staff login: its id is a customer_accounts id, which could
+  // also be a users id.
+  if (payload.typ === 'customer') return res.status(401).json({ message: 'Sign in with a staff account' });
 
   try {
     // Compared by the database, in its own time zone: the change time may have been written by

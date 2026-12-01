@@ -57,7 +57,8 @@ export function buildInvoicePdf(order) {
 
   doc.font('bold').fontSize(22).fillColor(COLORS.text).text('INVOICE', right - 200, MARGIN, { width: 200, align: 'right' });
   const cancelled = order.status === 'cancelled';
-  const meta = [['Invoice no.', order.orderNumber], ['Date', date(order.orderDate)], ['Sold by', order.createdBy.name]];
+  // An order from the customer app has no staff creator: the one who confirmed it sold it.
+  const meta = [['Invoice no.', order.orderNumber], ['Date', date(order.orderDate)], ['Sold by', (order.createdBy ?? order.confirmedBy)?.name ?? '']];
   if (cancelled) meta.push(['Status', 'CANCELLED']);
   let y = MARGIN + 34;
   for (const [label, value] of meta) {

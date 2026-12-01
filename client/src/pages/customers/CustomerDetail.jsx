@@ -17,6 +17,7 @@ import { StatusChip } from '../salesOrders/status';
 import ContactDialog from '../../components/ContactDialog';
 import AuditHistory from '../../components/AuditHistory';
 import { Field, Stat } from '../../components/DetailParts';
+import AppAccess from './AppAccess';
 
 const PAGE_SIZE = 20;
 
@@ -33,6 +34,8 @@ export default function CustomerDetail() {
   const [deleting, setDeleting] = useState(false);
   const [busy, setBusy] = useState(false);
   const [toast, setToast] = useState(null);
+  // Bumped when an app login changes, so the History card shows it.
+  const [historyKey, setHistoryKey] = useState(0);
 
   const load = useCallback(() => {
     api
@@ -129,7 +132,8 @@ export default function CustomerDetail() {
 
       <Grid container spacing={2} sx={{ mb: 3 }}>
         <Grid size={{ xs: 6, md: 3 }}>
-          <Stat label="Orders" value={stats.orderCount.toLocaleString()} hint={stats.cancelledCount ? `+ ${stats.cancelledCount} cancelled` : 'completed'} />
+          <Stat label="Orders" value={stats.orderCount.toLocaleString()}
+            hint={[stats.cancelledCount && `+ ${stats.cancelledCount} cancelled`, stats.pendingCount && `${stats.pendingCount} waiting`].filter(Boolean).join(' · ') || 'completed'} />
         </Grid>
         <Grid size={{ xs: 6, md: 3 }}><Stat label="Revenue" value={money.format(stats.revenue)} hint="completed orders" /></Grid>
         <Grid size={{ xs: 6, md: 3 }}><Stat label="Average order" value={money.format(stats.averageOrder)} /></Grid>
@@ -154,7 +158,10 @@ export default function CustomerDetail() {
             </CardContent>
           </Card>
           <Box sx={{ mt: 3 }}>
-            <AuditHistory entity="customer" entityId={customer.id} reloadKey={customer.updatedAt} />
+            <AppAccess customer={customer} canManage={canManage} onChange={() => setHistoryKey((k) => k + 1)} />
+          </Box>
+          <Box sx={{ mt: 3 }}>
+            <AuditHistory entity="customer" entityId={customer.id} reloadKey={`${customer.updatedAt}-${historyKey}`} />
           </Box>
         </Grid>
 
@@ -194,9 +201,9 @@ export default function CustomerDetail() {
                           </Link>
                         </TableCell>
                         <TableCell align="center">{formatDateTime(o.orderDate)}</TableCell>
-                        <TableCell align="center">{o.warehouse.code}</TableCell>
+                        <TableCell align="center">{o.warehouse?.code ?? '—'}</TableCell>
                         <TableCell align="center">{o.itemCount}</TableCell>
-                        <TableCell align="right" sx={{ textDecoration: o.status === 'cancelled' ? 'line-through' : 'none' }}>{money.format(o.totalAmount)}</TableCell>
+                        <TableCell align="right" sx={{ textDecoration: ['cancelled', 'rejected'].includes(o.status) ? 'line-through' : 'none' }}>{money.format(o.totalAmount)}</TableCell>
                         <TableCell align="center"><StatusChip status={o.status} /></TableCell>
                       </TableRow>
                     ))}

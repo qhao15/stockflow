@@ -2,7 +2,7 @@
 // for each. What really differs, their totals and how they're used in orders, has its own tests.
 import { expect, test } from '@playwright/test';
 import {
-  apiAs, clearLogin, createCustomer, createProduct, createSupplier, createTestUser, createWarehouse, newSku, signIn,
+  apiAs, clearLogin, createCustomer, createProduct, createSupplier, createTestUser, createWarehouse, newEmail, newPassword, newSku, signIn,
 } from './helpers.js';
 
 let page;
@@ -187,6 +187,44 @@ test('Staff can add a customer from inside the sales order form', async () => {
   await expect(dialog).toBeHidden();
   await expect(picker).toHaveValue(name);
   await expect(page).toHaveURL(/\/sales-orders\/new$/);
+});
+
+test('Staff invite a customer to the app, the code works once, and a login can be turned off', async () => {
+  const customer = await createCustomer(api);
+  const email = newEmail('app');
+  await signIn(page, staff);
+  await page.goto(`/customers/${customer.id}`);
+  const card = page.locator('.MuiCard-root', { has: page.getByRole('heading', { name: 'App access' }) });
+  await expect(card).toContainText('No logins yet');
+
+  await card.getByRole('button', { name: 'Invite' }).click();
+  const form = page.getByRole('dialog', { name: 'Invite to the customer app' });
+  await form.getByLabel('Name').fill('E2E Buyer');
+  await form.getByLabel('Email').fill(email);
+  await form.getByRole('button', { name: 'Create invite' }).click();
+
+  // The code, shown once.
+  const shown = page.getByRole('dialog', { name: 'Code for E2E Buyer' });
+  const code = (await shown.getByLabel('Invite code').textContent()).trim();
+  expect(code).toMatch(/^[A-Z2-9]{4}-[A-Z2-9]{4}-[A-Z2-9]{2}$/);
+  await expect(shown).toContainText(email);
+  await shown.getByRole('button', { name: 'Done' }).click();
+  const login = card.getByRole('list', { name: 'App logins' }).getByRole('listitem').filter({ hasText: email });
+  await expect(login).toContainText('Invited');
+  await expect(login).toContainText('Never signed in');
+
+  // The customer accepts it in the app (here through the API): once only.
+  const accept = () => page.request.post('/api/customer/auth/accept-invite', { data: { email, code, password: newPassword() } });
+  expect((await accept()).status()).toBe(200);
+  expect((await accept()).status()).toBe(400);
+
+  await page.reload();
+  await expect(login).toContainText('Active');
+  await expect(login).toContainText('Last sign-in today');
+
+  await login.getByRole('button', { name: `Deactivate ${email}` }).click();
+  await expect(login).toContainText('Deactivated');
+  await expect(login.getByRole('button', { name: `Reactivate ${email}` })).toBeVisible();
 });
 
 test('a new purchase order from a supplier page has that supplier picked', async () => {

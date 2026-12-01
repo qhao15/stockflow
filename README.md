@@ -66,10 +66,12 @@ StockFlow tracks products across multiple warehouses, handles purchase orders fr
   - List with status chips and filters (status, warehouse, date range, order number or customer search).
   - New-order form with customer and product search, an optional discount and live totals. Available stock shows in the product search and on every line: for the chosen warehouse, or per warehouse until one is picked.
   - Detail page with a Download invoice button (everyone) and Cancel (Managers and Admins), which returns the stock.
+  - **Orders from the customer app** wait as **Pending** (see [Orders from the customer app](#orders-from-the-customer-app)). Staff open them from the Dashboard's notice or the Pending filter, then **Confirm** (pick the warehouse, seeing its stock of every line, and an optional discount) or **Reject** with a reason the customer sees.
 - **Customers** (Staff, Managers and Admins):
   - List with search (name, code, contact, phone, email), city and status filters, and orders, revenue and last order per customer, sortable to find the best customers.
   - Detail page with contact details, totals (orders, revenue, average order, last order) and the order history.
   - Add and edit, deactivate a customer with orders (delete only one without), and "+ New customer" right inside the sales order form.
+  - **App access** (see [Customer app logins and API](#customer-app-logins-and-api)): invite a customer's people to the customer app with a one-time code, give a new code for a forgotten password, and deactivate a login.
 - **Audit log** (Admin, see [Audit log module](#audit-log-module)):
   - Every change in the app, with who made it, when, from which IP, and the values before and after.
   - Audit Log page with filters (record, type, action, user, dates) and rows that expand to a before → after table.
@@ -195,6 +197,24 @@ Product brands are real; suppliers, customers and people are fictional. SKUs fol
 - **PDF invoices** are generated on the server with PDFKit (`GET /api/sales-orders/:id/invoice.pdf`): seller header, bill-to and ship-from, lines with SKUs, subtotal, discount, total, page numbers, and a CANCELLED stamp on cancelled orders. Noto Sans is embedded so Vietnamese names print correctly. The seller details can be set with the `COMPANY_*` variables.
 - **Tests** ([`server/tests/salesOrders.test.js`](server/tests/salesOrders.test.js)): two orders for the last unit at the same moment, an order with one short line, exact totals and prices copied onto lines, a double cancel, and invoice generation. Each checks that stock still equals the sum of its movements.
 
+### Orders from the customer app
+
+A customer's order goes through Staff before any stock moves ([#52](https://github.com/qhao15/stockflow/issues/52)):
+
+```
+customer app ── send ──▶ pending ── Staff confirm (pick warehouse) ──▶ completed ── cancel ──▶ cancelled
+                           │  └──── Staff reject (with a reason) ──▶ rejected
+                           └─────── the customer withdraws it ─────▶ cancelled
+```
+
+- **No stock until confirmed.** A pending order has lines and prices but no warehouse, and takes no stock. Confirming takes the stock through the same `changeStock(...)` as any sale, all or nothing; if a line is short, the order stays pending and the error names the product.
+- **One decision per order.** Confirm, reject and the customer's cancel all lock the order row (`SELECT ... FOR UPDATE`) and check it is still pending, so two people confirming at once take the stock once, and a withdrawn order can't be confirmed.
+- **Prices the customer saw.** The sale prices are copied when the order is sent; the cost is copied when it is confirmed, for profit. The order date becomes the confirmation time (the day of the sale in the reports), and the time it was sent is kept.
+- **Not a sale until confirmed.** Reports, revenue, the customer's totals and the assistant count completed orders only. A pending or rejected order has no invoice.
+- **Limits.** At most 50 lines and 10,000 per line, inactive products refused, and at most 10 orders waiting per customer.
+- **Logged.** Sending and withdrawing are logged with the customer login as the author, confirming and rejecting with the staff user.
+- **Tests** ([`server/tests/customerOrders.test.js`](server/tests/customerOrders.test.js)): no stock until confirmed, short stock leaves the order pending, two confirms at once, reject and withdraw, another customer's order, the pending limit, and stock equal to its movements at the end.
+
 ## Customers and suppliers module
 
 - **Generated codes.** A new customer gets `CUS-00042` and a new supplier `SUP-010` from its id, so nobody has to invent codes.
@@ -202,6 +222,20 @@ Product brands are real; suppliers, customers and people are fictional. SKUs fol
 - **History is never broken.** A customer or supplier with any order, even a cancelled one, can't be deleted (`409`), only deactivated: they disappear from the order forms but stay on old orders and invoices, and a new order for them is refused.
 - **Quick add while selling.** The customer search in the sales order form has "+ New customer"; the new customer is selected straight away. Staff can do this, because they take the orders.
 - **Shared validation** for customers and suppliers ([`server/src/validators/contact.js`](server/src/validators/contact.js)): name required, email optional but valid and stored lowercase, phone digits with `+ - ( )` and spaces.
+
+### Customer app logins and API
+
+The server side of the [customer app](#coming-soon). Customers get their own logins, separate from staff accounts ([#50](https://github.com/qhao15/stockflow/issues/50)), and their own API under `/api/customer` ([#51](https://github.com/qhao15/stockflow/issues/51)).
+
+- **Invite only, no sign-up.** On a customer's page, Staff click **Invite** with the person's name and email. They get a one-time code such as `K7QM-4XPA-2C`, valid for 7 days, shown once with a Copy button, and pass it on themselves (no email service needed). In the app, the customer enters their email, the code and a new password.
+- **Forgotten password:** **New code** on the same card. The old password keeps working until the new code is used, and using it signs out the customer's other devices.
+- **Codes are stored only as a SHA-256 hash.** A code is random enough (50 bits) for a fast hash, which can then be looked up. It works once, with its own email, until it expires. A wrong email and a wrong code get the same answer, and the attempts count towards the login rate limit.
+- **Two kinds of login that never mix.** Customer tokens are marked as customer tokens: every staff route refuses them, and the customer routes refuse staff tokens. Without the mark, customer login 5 could pass as staff user 5.
+- **Turned off at once.** Deactivating a login, or the whole customer, ends its sessions on the next request.
+- **In the audit log.** Invites, new codes and deactivations are logged on the customer with the staff user. Accepting an invite, and the customer's own profile and password changes, are logged with the customer login as the author, shown as "Name (customer app)". The code is never logged.
+- **A catalog without secrets.** Active products only, with the sale price and an availability label (In stock, Low or Out of stock, counted over the active warehouses) instead of a number. Cost prices, stock numbers and warehouses are never selected for the customer API ([`server/src/services/customerPortal.js`](server/src/services/customerPortal.js)), so they can't leak by mistake.
+- **Only their own orders.** A customer sees their own orders and lines, without the warehouse or staff names, and downloads the invoice of a completed order. Another customer's order answers `404`, the same as one that doesn't exist, so order ids can't be probed.
+- **Their own details.** A customer can change the contact person, email, phone, city and address, and their password (which signs out their other devices). The company name, code and staff notes stay with Staff.
 
 ## Audit log module
 
@@ -308,7 +342,7 @@ stockflow/
 │       ├── pages/              # Login, Register, Dashboard, Account, Users
 │       │   ├── admin/          # Users & Settings page, warehouses tab
 │       │   ├── auditLog/       # Audit Log page with filters and before/after rows
-│       │   ├── customers/      # Customer list and detail page with totals and order history
+│       │   ├── customers/      # Customer list and detail page with totals, order history and app logins (AppAccess)
 │       │   ├── dashboard/      # Revenue and top-products charts, low-stock table
 │       │   ├── suppliers/      # Supplier list and detail page with spend, open POs and PO history
 │       │   ├── products/       # Product grid, product/import dialogs, categories tab
@@ -326,10 +360,10 @@ stockflow/
 │   │   ├── seed-data.js        # Product catalog, suppliers, warehouses, demo accounts
 │   │   └── measure-reports.js  # Times the reports and prints EXPLAIN, for the large seed
 │   ├── src/
-│   │   ├── auth/               # permissions.js (role -> permission matrix), middleware.js (JWT + permission checks)
+│   │   ├── auth/               # permissions.js (role -> permission matrix), middleware.js (JWT + permission checks), customerAuth.js (customer app tokens)
 │   │   ├── db/                 # pool.js (MySQL pool + auto-create database), schema.js (tables, created on startup)
 │   │   ├── chat/               # The assistant: read-only lookups per permission (tools.js), the AI assistant, and the basic one without AI
-│   │   ├── routes/             # API routes (health, auth, users, account, categories, products, warehouses, stock, suppliers, customers, purchase and sales orders, audit logs, reports)
+│   │   ├── routes/             # API routes (health, auth, users, account, categories, products, warehouses, stock, suppliers, customers and their app logins, purchase and sales orders, audit logs, reports, chat, and the customer app: sign-in and its API)
 │   │   ├── services/           # Product, stock and order logic, stock ledger (changeStock, transfers, adjustments), audit log, reports, Excel, PDF invoices
 │   │   ├── validators/         # common.js (email/password, cancel reason), product.js (shared by the API and the import), stock.js, orders, contact.js
 │   │   ├── app.js              # Express app: middleware and routes (tests start their own copy)
@@ -382,11 +416,12 @@ node -e "console.log(require('crypto').randomBytes(48).toString('hex'))"
 | `DB_USER`        | `root`                  | MySQL user                                           |
 | `DB_PASSWORD`    | *(empty)*               | MySQL password                                       |
 | `DB_NAME`        | `sales_inventory`       | Database name (created automatically)                |
-| `CLIENT_URL`     | `http://localhost:5173` | Allowed CORS origin                                  |
+| `CLIENT_URL`     | `http://localhost:5173` | Allowed CORS origin; several separated by commas (e.g. also the Flutter web build) |
 | `TIME_ZONE`      | `+07:00`                | The business's time zone, as a whole-hour offset: what "today" and "this month" mean in reports, invoice dates, and how times are stored. Applied to Node and to every database session, so it doesn't depend on the computer or server |
 | `TRUST_PROXY`    | `1`                     | How many proxies sit in front of the server when hosted, so rate limits and the audit log see each visitor's address; `GET /api/health/ip` shows the result |
 | `JWT_SECRET`     | *(required)*            | Secret used to sign login tokens; the server won't start without it |
 | `JWT_EXPIRES_IN` | `1d`                    | How long a login lasts (e.g. `8h`, `7d`)             |
+| `CUSTOMER_JWT_EXPIRES_IN` | `30d`          | How long the customer app stays signed in            |
 | `ALLOW_REGISTRATION` | `true`                | `false` closes sign-up, for a public site; accounts then come from `npm run create-user` |
 | `AI_BASE_URL`    | Gemini's OpenAI-compatible address | The assistant's AI provider (any OpenAI-compatible chat API) |
 | `AI_API_KEY`     | *(empty)*               | The provider's API key, for example a free one from [Google AI Studio](https://aistudio.google.com). Empty: the basic assistant answers |
@@ -479,6 +514,10 @@ Passwords must be at least 8 characters. This is also the way to reset a forgott
 | POST   | `/api/customers`     | `customers.manage` | Create (`name`, `contactName`, `email`, `phone`, `city`, `address`, `notes`); the code is generated |
 | PATCH  | `/api/customers/:id` | `customers.manage` | Edit any fields, or set `isActive` |
 | DELETE | `/api/customers/:id` | `customers.manage` | Delete a customer without orders; one with orders returns `409` (deactivate instead) |
+| GET    | `/api/customers/:id/accounts` | `customers.view` | The customer's app logins: `invited`, `expired`, `active` or `inactive`, and the last sign-in |
+| POST   | `/api/customers/:id/accounts` | `customers.manage` | Invite a person (`name`, `email`); the answer has the one-time `code`, shown only here. `409` if the email already has a login or the customer is inactive |
+| POST   | `/api/customers/:id/accounts/:accountId/invite` | `customers.manage` | A new code: an expired invite or a forgotten password |
+| PATCH  | `/api/customers/:id/accounts/:accountId` | `customers.manage` | Deactivate or reactivate a login (`isActive`) |
 | GET    | `/api/purchase-orders` | `purchase_orders.view` | List with `offset`, `limit`, `sort`, `dir`, `status`, `supplierId`, `warehouseId`, `from`, `to`, `search` |
 | GET    | `/api/purchase-orders/:id` | `purchase_orders.view` | One PO with its lines and who created / approved / received / cancelled it |
 | POST   | `/api/purchase-orders` | `purchase_orders.create` | Create a draft: `supplierId`, `warehouseId`, `expectedDate`, `note`, `items: [{ productId, quantity, unitCost }]` |
@@ -490,13 +529,29 @@ Passwords must be at least 8 characters. This is also the way to reset a forgott
 | GET    | `/api/sales-orders/:id` | `sales_orders.view` | One order with its lines |
 | GET    | `/api/sales-orders/:id/invoice.pdf` | `sales_orders.view` | The PDF invoice |
 | POST   | `/api/sales-orders`  | `sales_orders.create` | Create and complete an order: `customerId`, `warehouseId`, `discount`, `note`, `items: [{ productId, quantity }]`; deducts stock, `409` if any line is short |
-| POST   | `/api/sales-orders/:id/cancel` | `sales_orders.cancel` | Cancel with a required `reason`; returns the stock |
+| POST   | `/api/sales-orders/:id/confirm` | `sales_orders.create` | Confirm a pending order from the customer app: `warehouseId`, optional `discount`; takes the stock, `409` if a line is short or it's no longer pending |
+| POST   | `/api/sales-orders/:id/reject` | `sales_orders.create` | Reject a pending order with a required `reason`, which the customer sees |
+| POST   | `/api/sales-orders/:id/cancel` | `sales_orders.cancel` | Cancel a completed order with a required `reason`; returns the stock |
 | GET    | `/api/audit-logs`    | `audit_log.view` | Newest first: `offset`, `limit`, `userId`, `entity`, `entityId` (one record's history), `action`, `from`, `to`, `search` (record label) |
 | GET    | `/api/audit-logs/options` | `audit_log.view` | Record types, actions and users for the filters |
 | GET    | `/api/reports/summary` | JWT | KPI figures; revenue fields only with `reports.view` |
 | GET    | `/api/reports/revenue` | `reports.view` | Revenue, gross profit and orders per period: `group` (`day` or `month`), `from`, `to` |
 | GET    | `/api/reports/top-products` | `reports.view` | Best sellers: `by` (`quantity` or `revenue`), `from`, `to`, `limit` |
 | GET    | `/api/chat/options`  | JWT  | Whether the assistant is on, which one answers (`ai` or `basic`), and the lookups this role may use |
+| POST   | `/api/customer/auth/accept-invite` | Public | Customer app: `email`, `code` and a new `password`; returns a customer token. Rate-limited like login |
+| POST   | `/api/customer/auth/login` | Public | Customer app sign-in; returns a customer token. Rate-limited |
+| GET    | `/api/customer/auth/me` | Customer token | The signed-in customer login and its customer. Staff tokens get `401` |
+| GET    | `/api/customer/products` | Customer token | The catalog: active products with `salePrice` and `availability` (`in_stock`, `low`, `out_of_stock`): `search` (SKU, name, brand), `categoryId`, `inStock`, `sort` (`name` or `price`), `dir`, `offset`, `limit` |
+| GET    | `/api/customer/products/:id` | Customer token | One active product |
+| GET    | `/api/customer/categories` | Customer token | Categories with active products, and how many |
+| GET    | `/api/customer/orders` | Customer token | The customer's own orders, newest first: `status`, `offset`, `limit` |
+| POST   | `/api/customer/orders` | Customer token | Send an order: `items: [{ productId, quantity }]`, `note`; it waits as `pending` |
+| POST   | `/api/customer/orders/:id/cancel` | Customer token | Withdraw an own order while it is pending |
+| GET    | `/api/customer/orders/:id` | Customer token | One own order with its lines; another customer's order is `404` |
+| GET    | `/api/customer/orders/:id/invoice.pdf` | Customer token | The invoice of an own completed order |
+| GET    | `/api/customer/profile` | Customer token | The login and its company's contact details |
+| PATCH  | `/api/customer/profile` | Customer token | Change `contactName`, `email`, `phone`, `city`, `address` |
+| POST   | `/api/customer/profile/password` | Customer token | `currentPassword`, `newPassword`; returns a new token, other devices are signed out |
 | POST   | `/api/chat`          | JWT  | Ask the assistant: `messages: [{ role, content }]` ending with the question (at most 500 characters, 20 messages); the answer streams back as server-sent events. 10 questions a minute and 100 a day per user |
 | GET    | `/api/reports/low-stock` | `stock.view` | Products at or below their minimum, per warehouse: `offset`, `limit` |
 
@@ -520,6 +575,8 @@ The tests run against the database in `server/.env`. Each file creates its own t
 | `rateLimit.test.js` | Successful logins never count; the 11th failed attempt gets `429` |
 | `permissions.test.js` | Each role has exactly the permissions in the table above, and every route answers `403` exactly when it should; admins can't demote themselves |
 | `customers.test.js` | Generated codes; validation; search; totals leave out cancelled orders; a customer with orders can only be deactivated |
+| `customerApp.test.js` | The catalog shows availability and never cost or stock numbers, and leaves out inactive products; filters and sorting; each customer sees only their own orders (another's is `404`), without warehouse or staff names; invoices for own completed orders only; the profile can't change the company name or code, and its changes are logged with the customer as author; a password change needs the current one and signs out other devices; staff tokens are refused everywhere |
+| `customerAccounts.test.js` | Invite → accept → sign in; only a hash of the code is stored; a code works once, with its own email, before it expires; a new code resets a forgotten password and signs out old sessions; customer and staff tokens never open each other's routes; deactivating a login or its customer ends its sessions; the audit log names Staff or the customer login, never the code |
 | `audit.test.js` | One audit row per committed change, with only the changed fields; none for a rolled-back change; no password or hash ever stored; orders, stock moves and role changes logged with details; filters; Admin only |
 | `reports.test.js` | Revenue and profit per day and month with exact cents; cancelled orders left out; empty days as 0; top products; low stock; Staff never get revenue |
 | `apiDocs.test.js` | Every route is documented and every documented endpoint exists; a role without the documented permission gets `403`; the docs page is served |
@@ -531,10 +588,11 @@ The tests run against the database in `server/.env`. Each file creates its own t
 | `stock.test.js` | Concurrent transfers of the last units; opposite transfers without deadlock; rollback half-way; no negative stock; stale adjustments refused |
 | `purchaseOrders.test.js` | Receiving twice at once adds stock once; an error on any line rolls back the receipt; status rules; stale draft edits refused |
 | `salesOrders.test.js` | The last unit can't be sold twice; a short line deducts nothing; prices copied onto lines; a double cancel returns stock once; invoice PDF |
+| `customerOrders.test.js` | An order from the app takes no stock and counts as no sale while pending; confirming takes the stock from the chosen warehouse (and short stock changes nothing); rejecting needs a reason the customer sees; the customer withdraws only their own pending order; two confirms at once take the stock once; at most 10 waiting; stock equals its movements |
 
 ### Browser tests
 
-[Playwright](https://playwright.dev) tests in [`e2e/`](e2e/) use the real site in a browser, so they also cover the React pages. They start their own copy of the API and the client on separate ports, so they can run next to `npm run dev`, and use the database in `server/.env`, so MySQL must be running. Run them against a local database only, because they create temporary accounts and data in it (named `E2E`, deleted before and after each run). The 75 tests run one file at a time, each file in its own browser window, which closes when the file is done. Their API raises the request limit (`API_RATE_LIMIT`), because a whole test run comes from one address; the normal limit is unchanged.
+[Playwright](https://playwright.dev) tests in [`e2e/`](e2e/) use the real site in a browser, so they also cover the React pages. They start their own copy of the API and the client on separate ports, so they can run next to `npm run dev`, and use the database in `server/.env`, so MySQL must be running. Run them against a local database only, because they create temporary accounts and data in it (named `E2E`, deleted before and after each run). The 77 tests run one file at a time, each file in its own browser window, which closes when the file is done. Their API raises the request limit (`API_RATE_LIMIT`), because a whole test run comes from one address; the normal limit is unchanged.
 
 ```bash
 npx playwright install chromium   # once, downloads the browser
@@ -548,13 +606,13 @@ npm run test:e2e:ui               # step through the test in Playwright's window
 | `admin.spec.js` | With two people signed in: a role change reaches a logged-in user without logging them out; a deactivated user is logged out on their next click and can return when reactivated; Admins can't change their own role or deactivate themselves; a role change appears in the Audit Log with who did it and the values before and after; the log's filters narrow an order's entries and its link opens the order |
 | `chat.spec.js` | The header shows which assistant is on; an answer's link opens its page; a click outside closes the window and still works; several chats are saved, switched between and deleted, and survive a reload; Staff are refused what they can't see; the window can be resized by dragging or with the arrow keys, is remembered, stops at the screen's height and resets on a double-click |
 | `auth.spec.js` | Sign in and log out; a wrong password shows an error; a protected page asks for login and then returns to that page; the session survives a reload; a new account registers as Staff; with sign-up closed, the pages stop offering it. |
-| `customers-suppliers.spec.js` | For both: add through the form with a generated code, find it in the list, edit it; with no orders it can be deleted, with orders only deactivated. Customer revenue leaves out cancelled orders; supplier spend counts only received orders, with approved ones as open; Staff can add a customer from inside the sales order form, with the typed name filled in; a new purchase order from a supplier page has that supplier picked |
+| `customers-suppliers.spec.js` | For both: add through the form with a generated code, find it in the list, edit it; with no orders it can be deleted, with orders only deactivated. Customer revenue leaves out cancelled orders; supplier spend counts only received orders, with approved ones as open; Staff can add a customer from inside the sales order form, with the typed name filled in; Staff invite a customer to the app, see the code once, the code works only once, and a login can be deactivated; a new purchase order from a supplier page has that supplier picked |
 | `dashboard.spec.js` | KPI cards go up after a sale and open their pages; the revenue chart switches between days and months and between chart and table, with numbers matching the report; a date range filters it, and an impossible one shows an error; top products rank by quantity or revenue over a chosen period; the low-stock table lists a short product and View all opens the filtered stock page; Admins see the API and database status; the greeting follows the time of day |
 | `products.spec.js` | Add a product through the form; form errors show and it stays open; search finds only the match; a price edited in the grid saves and the margin follows; **two tabs: the second save is refused, loads the latest version and overwrites nothing**; export follows the search, and an edited file imports back; a file with one bad row imports nothing; Managers see cost and margin, while Staff see neither on the screen or in the export, and can't change anything |
 | `purchase-orders.spec.js` | Draft, approve and receive through the screens, with stock going up only on receipt; a draft can be edited; cancelling needs a reason and changes no stock; if someone else approved it first, the page refuses and shows the latest status; an approved order can't be opened for editing |
 | `resilience.spec.js` | With faked failures: with the server down the app keeps the login and can try again; it survives a restart by retrying; a 401 logs out and remembers the page; one failed report leaves the rest of the Dashboard working; a slow reply for an old list can't overwrite the count after a search; a failed save keeps what was typed. Also: logging out in one tab logs out the other, and at phone size the sidebar becomes a menu and the page fits the screen |
 | `roles.spec.js` | Each role's sidebar shows exactly its modules; going straight to a blocked address shows No access; Staff see no revenue or profit, the server doesn't send them, and restricted APIs answer `403`; Managers see revenue and suppliers; Admins see system status, the Audit Log and Users |
-| `sales-orders.spec.js` | Creating an order lowers stock and shows the right total; the form refuses more than is available; the server refuses an order if someone else sold the stock first; cancelling needs a reason and returns the stock; Staff can download the invoice PDF but not cancel |
+| `sales-orders.spec.js` | Creating an order lowers stock and shows the right total; the form refuses more than is available; the server refuses an order if someone else sold the stock first; cancelling needs a reason and returns the stock; Staff can download the invoice PDF but not cancel; an order from the customer app shows on the Dashboard, waits as pending without taking stock, is confirmed from a chosen warehouse (stock goes down) or rejected with a reason (stock unchanged) |
 | `stock.spec.js` | A transfer moves the stock and shows both sides in the movement history; the form refuses too much stock and the same warehouse twice; the server refuses a transfer or adjustment if the stock changed meanwhile; an adjustment records its reason; the low-stock filter and highlight follow the chosen warehouse; Staff can see the history but not transfer or adjust |
 
 ## Deployment
@@ -663,8 +721,8 @@ Progress is tracked on the [project board](https://github.com/users/qhao15/proje
 
 **[v0.6 Customer app](https://github.com/qhao15/stockflow/milestone/6)**
 
-- [ ] Customer accounts: Staff invite customers, who then sign in ([#50](https://github.com/qhao15/stockflow/issues/50))
-- [ ] Customer API: products, the customer's own orders, invoices and profile ([#51](https://github.com/qhao15/stockflow/issues/51))
-- [ ] Customer orders: pending until Staff confirm or reject them ([#52](https://github.com/qhao15/stockflow/issues/52))
+- [x] Customer accounts: Staff invite customers, who then sign in ([#50](https://github.com/qhao15/stockflow/issues/50))
+- [x] Customer API: products, the customer's own orders, invoices and profile ([#51](https://github.com/qhao15/stockflow/issues/51))
+- [x] Customer orders: pending until Staff confirm or reject them ([#52](https://github.com/qhao15/stockflow/issues/52))
 - [ ] Flutter customer app in `mobile/` ([#53](https://github.com/qhao15/stockflow/issues/53))
 - [ ] Customer app: tests, CI and docs ([#54](https://github.com/qhao15/stockflow/issues/54))

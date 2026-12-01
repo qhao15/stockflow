@@ -41,6 +41,7 @@ const salesOrder = object({
 }, ['customerId', 'warehouseId', 'items']);
 
 const cancel = object({ reason: string }, ['reason']);
+const invite = object({ name: { ...string, description: 'The person who will use the app' }, email: { type: 'string', format: 'email' } }, ['name', 'email']);
 const credentials = object({ email: { type: 'string', format: 'email' }, password: { ...string, format: 'password' } }, ['email', 'password']);
 
 // ---------- query parameters ----------
@@ -58,7 +59,7 @@ const productFilters = [
 ];
 const productExportFilters = productFilters.filter((p) => !['offset', 'limit'].includes(p.name));
 const PO_STATUSES = ['draft', 'approved', 'received', 'cancelled'];
-const SO_STATUSES = ['completed', 'cancelled'];
+const SO_STATUSES = ['pending', 'completed', 'cancelled', 'rejected'];
 
 // ---------- endpoints ----------
 
@@ -144,6 +145,16 @@ const ENDPOINTS = [
   ['post', '/customers', 'Customers', 'Create a customer; the code is generated', { auth: 'customers.manage', body: contact, ok: 201, errors: { 400: 'Invalid input' } }],
   ['patch', '/customers/:id', 'Customers', 'Edit or deactivate a customer', { auth: 'customers.manage', body: contactEdit, errors: { 400: 'Invalid input', 404: 'Not found' } }],
   ['delete', '/customers/:id', 'Customers', 'Delete a customer without orders', { auth: 'customers.manage', ok: 204, errors: { 404: 'Not found', 409: 'The customer has orders' } }],
+  ['get', '/customers/:id/accounts', 'Customers', "The customer's logins for the customer app", { auth: 'customers.view', errors: { 404: 'Not found' } }],
+  ['post', '/customers/:id/accounts', 'Customers', 'Invite a person to the customer app; the one-time code is only in this answer', {
+    auth: 'customers.manage', body: invite, ok: 201, okSchema: 'Invite', errors: { 400: 'Invalid input', 404: 'Not found', 409: 'Email already has a login, or the customer is inactive' },
+  }],
+  ['post', '/customers/:id/accounts/:accountId/invite', 'Customers', 'A new code for a login: an expired invite or a forgotten password', {
+    auth: 'customers.manage', okSchema: 'Invite', errors: { 404: 'Not found', 409: 'The login or the customer is inactive' },
+  }],
+  ['patch', '/customers/:id/accounts/:accountId', 'Customers', 'Deactivate or reactivate a login', {
+    auth: 'customers.manage', body: object({ isActive: boolean }, ['isActive']), errors: { 400: 'Invalid input', 404: 'Not found' },
+  }],
 
   ['get', '/purchase-orders', 'Purchase orders', 'List purchase orders', {
     auth: 'purchase_orders.view', okSchema: 'Page',
@@ -161,8 +172,15 @@ const ENDPOINTS = [
     query: [...paging, ...sorting, search, query('status', oneOf(...SO_STATUSES)), query('customerId', integer), query('warehouseId', integer), ...dates],
   }],
   ['get', '/sales-orders/:id', 'Sales orders', 'One order with its lines', { auth: 'sales_orders.view', errors: { 404: 'Not found' } }],
-  ['get', '/sales-orders/:id/invoice.pdf', 'Sales orders', 'The PDF invoice', { auth: 'sales_orders.view', file: 'pdf', errors: { 404: 'Not found' } }],
+  ['get', '/sales-orders/:id/invoice.pdf', 'Sales orders', 'The PDF invoice', { auth: 'sales_orders.view', file: 'pdf', errors: { 404: 'Not found', 409: 'Pending or rejected: no invoice' } }],
   ['post', '/sales-orders', 'Sales orders', 'Create and complete an order; deducts stock', { auth: 'sales_orders.create', body: salesOrder, ok: 201, errors: { 400: 'Invalid input', 409: 'A line is short of stock' } }],
+  ['post', '/sales-orders/:id/confirm', 'Sales orders', 'Confirm an order from the customer app: pick the warehouse; deducts stock', {
+    auth: 'sales_orders.create', body: object({ warehouseId: integer, discount: number }, ['warehouseId']),
+    errors: { 400: 'Invalid input', 404: 'Not found', 409: 'Not pending any more, a line is short of stock, or the customer is inactive' },
+  }],
+  ['post', '/sales-orders/:id/reject', 'Sales orders', 'Reject an order from the customer app, with a reason the customer sees', {
+    auth: 'sales_orders.create', body: cancel, errors: { 400: 'A reason is required', 404: 'Not found', 409: 'Not pending any more' },
+  }],
   ['post', '/sales-orders/:id/cancel', 'Sales orders', 'Cancel an order; returns the stock', { auth: 'sales_orders.cancel', body: cancel, errors: { 400: 'A reason is required', 404: 'Not found', 409: 'Already cancelled' } }],
 
   ['get', '/audit-logs', 'Audit log', 'Every change, newest first', {
@@ -183,6 +201,41 @@ const ENDPOINTS = [
     body: object({ messages: list(object({ role: oneOf('user', 'assistant'), content: string }, ['role', 'content'])) }, ['messages']),
     errors: { 400: 'Invalid conversation or question too long', 429: 'Too many questions, per minute or per day' },
   }],
+
+  ['post', '/customer/auth/accept-invite', 'Customer app', 'Set a password with the code from Staff, and sign in', {
+    body: object({ email: { type: 'string', format: 'email' }, code: { ...string, example: 'K7QM-4XPA-2C' }, password: { ...string, format: 'password' } }, ['email', 'code', 'password']),
+    okSchema: 'CustomerSession', errors: { 400: 'Wrong or expired code, or the password is too short', 403: 'Login deactivated', 429: 'Too many failed attempts' },
+  }],
+  ['post', '/customer/auth/login', 'Customer app', 'Sign in to the customer app', {
+    body: credentials, okSchema: 'CustomerSession', errors: { 401: 'Invalid email or password', 403: 'Login deactivated', 429: 'Too many failed attempts' },
+  }],
+  ['get', '/customer/auth/me', 'Customer app', 'The signed-in customer login', { auth: 'customer', okSchema: 'CurrentAccount' }],
+  ['get', '/customer/products', 'Customer app', 'The catalog: active products with sale price and availability (no cost, no stock numbers)', {
+    auth: 'customer', okSchema: 'Page',
+    query: [...paging, search, query('categoryId', integer), query('inStock', boolean, 'true: leave out products that are out of stock'), query('sort', oneOf('name', 'price')), query('dir', oneOf('asc', 'desc'))],
+  }],
+  ['get', '/customer/products/:id', 'Customer app', 'One active product', { auth: 'customer', errors: { 404: 'Not found or inactive' } }],
+  ['get', '/customer/categories', 'Customer app', 'Categories that have active products', { auth: 'customer' }],
+  ['get', '/customer/orders', 'Customer app', "This customer's orders, newest first", { auth: 'customer', query: orderHistory(...SO_STATUSES), okSchema: 'Page' }],
+  ['post', '/customer/orders', 'Customer app', 'Send an order; it waits as pending until Staff confirm it', {
+    auth: 'customer', ok: 201,
+    body: object({ note: string, items: list(object({ productId: integer, quantity: integer }, ['productId', 'quantity'])) }, ['items']),
+    errors: { 400: 'Invalid input, or a product is not available', 403: 'The customer is inactive', 409: 'Too many orders waiting already' },
+  }],
+  ['post', '/customer/orders/:id/cancel', 'Customer app', 'Withdraw an own order while it is still pending', {
+    auth: 'customer', errors: { 404: "Not found, or another customer's order", 409: 'Not pending any more' },
+  }],
+  ['get', '/customer/orders/:id', 'Customer app', "One of this customer's orders with its lines", { auth: 'customer', errors: { 404: "Not found, or another customer's order" } }],
+  ['get', '/customer/orders/:id/invoice.pdf', 'Customer app', 'The PDF invoice of a completed order', {
+    auth: 'customer', file: 'pdf', errors: { 404: "Not found, or another customer's order", 409: 'Not completed' },
+  }],
+  ['get', '/customer/profile', 'Customer app', "The signed-in login and its company's contact details", { auth: 'customer' }],
+  ['patch', '/customer/profile', 'Customer app', 'Change the contact details; the code and company name stay with Staff', {
+    auth: 'customer', body: object({ contactName: string, email: { type: 'string', format: 'email' }, phone: string, city: string, address: string }), errors: { 400: 'Invalid input' },
+  }],
+  ['post', '/customer/profile/password', 'Customer app', 'Change the password; returns a new token and signs out other devices', {
+    auth: 'customer', body: object({ currentPassword: string, newPassword: string }, ['currentPassword', 'newPassword']), okSchema: 'CustomerSession', errors: { 400: 'Invalid or wrong password' },
+  }],
 ];
 
 // ---------- building the document ----------
@@ -192,7 +245,10 @@ const ref = (name) => ({ $ref: `#/components/schemas/${name}` });
 const FILE_TYPES = { xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', pdf: 'application/pdf' };
 
 function operation(path, tag, summary, { auth, body, upload, query: queryParams = [], ok = 200, okSchema, file, stream, errors = {} } = {}) {
-  const pathParams = [...path.matchAll(/:(\w+)/g)].map(([, name]) => ({ name, in: 'path', required: true, schema: name === 'id' ? integer : string }));
+  const pathParams = [...path.matchAll(/:(\w+)/g)].map(([, name]) => ({ name, in: 'path', required: true, schema: /^id$|Id$/.test(name) ? integer : string }));
+  // auth: 'customer' is a customer app login, not a staff permission.
+  const customer = auth === 'customer';
+  const permission = typeof auth === 'string' && !customer ? auth : null;
   const responses = {
     [ok]: {
       description: ok === 204 ? 'Done, with no content' : 'Success',
@@ -201,13 +257,18 @@ function operation(path, tag, summary, { auth, body, upload, query: queryParams 
       ...(okSchema ? { content: json(ref(okSchema)) } : {}),
     },
   };
-  const statuses = { ...(auth ? { 401: 'Not logged in, or the session expired' } : {}), ...(typeof auth === 'string' ? { 403: 'Your role lacks this permission' } : {}), ...errors };
+  const statuses = {
+    ...(auth ? { 401: customer ? 'Not signed in with a customer login, or the session expired' : 'Not logged in, or the session expired' } : {}),
+    ...(permission ? { 403: 'Your role lacks this permission' } : {}),
+    ...errors,
+  };
   for (const [status, description] of Object.entries(statuses)) responses[status] = { description, content: json(ref('Error')) };
 
   return {
     tags: [tag],
     summary,
-    ...(typeof auth === 'string' ? { description: `Requires the \`${auth}\` permission.` } : {}),
+    ...(permission ? { description: `Requires the \`${permission}\` permission.` } : {}),
+    ...(customer ? { description: 'Requires a customer app login (a token from `POST /customer/auth/login`); staff tokens are refused.' } : {}),
     ...(auth ? { security: [{ bearerAuth: [] }] } : {}),
     ...(pathParams.length || queryParams.length ? { parameters: [...pathParams, ...queryParams] } : {}),
     ...(body ? { requestBody: { required: true, content: json(body) } } : {}),
@@ -243,6 +304,12 @@ export const openApiSpec = {
       User: user,
       Session: object({ token: string, user: ref('User') }, ['token', 'user']),
       CurrentUser: object({ user: ref('User') }, ['user']),
+      Account: object({
+        id: integer, name: string, email: string, customer: object({ id: integer, code: string, name: string }),
+      }),
+      CustomerSession: object({ token: string, account: ref('Account') }, ['token', 'account']),
+      CurrentAccount: object({ account: ref('Account') }, ['account']),
+      Invite: object({ account: { type: 'object' }, code: { ...string, description: 'Shown once: give it to the customer' } }, ['account', 'code']),
       Page: object({ rows: list({ type: 'object' }), total: integer }, ['rows', 'total']),
     },
   },

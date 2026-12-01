@@ -13,7 +13,8 @@ const SELECT_CUSTOMERS = `
   LEFT JOIN (
     SELECT customer_id, SUM(status = 'completed') AS order_count,
            SUM(CASE WHEN status = 'completed' THEN total_amount ELSE 0 END) AS revenue,
-           MAX(order_date) AS last_order
+           -- Orders still waiting in the customer app, or rejected, were never sales.
+           MAX(CASE WHEN status IN ('completed', 'cancelled') THEN order_date END) AS last_order
     FROM sales_orders GROUP BY customer_id
   ) s ON s.customer_id = c.id`;
 
@@ -79,7 +80,8 @@ export async function getCustomer(id, conn = pool) {
   const [[row]] = await conn.query(`${SELECT_CUSTOMERS} WHERE c.id = ?`, [id]);
   if (!row) return null;
   const [[stats]] = await conn.query(
-    `SELECT MIN(order_date) AS first_order, SUM(status = 'cancelled') AS cancelled_count
+    `SELECT MIN(CASE WHEN status IN ('completed', 'cancelled') THEN order_date END) AS first_order,
+            SUM(status = 'cancelled') AS cancelled_count, SUM(status = 'pending') AS pending_count
      FROM sales_orders WHERE customer_id = ?`,
     [id]
   );
@@ -89,6 +91,7 @@ export async function getCustomer(id, conn = pool) {
     stats: {
       orderCount: customer.orderCount,
       cancelledCount: Number(stats.cancelled_count ?? 0),
+      pendingCount: Number(stats.pending_count ?? 0),
       revenue: customer.revenue,
       averageOrder: customer.orderCount ? Math.round((customer.revenue / customer.orderCount) * 100) / 100 : 0,
       firstOrder: stats.first_order,

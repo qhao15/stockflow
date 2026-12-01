@@ -83,7 +83,7 @@ export const TOOLS = [
   },
   {
     name: 'find_sales_order',
-    description: 'Look up sales orders by order number (e.g. SO-000123) or customer name.',
+    description: 'Look up sales orders by order number (e.g. SO-000123) or customer name. Status pending: sent from the customer app, waiting for Staff to confirm it (no warehouse yet, no stock taken).',
     permission: 'sales_orders.view',
     input: input({ query: text('An order number or customer name') }, ['query']),
     async run({ query }) {
@@ -92,7 +92,7 @@ export const TOOLS = [
         total,
         orders: rows.map((o) => ({
           id: o.id, orderNumber: o.orderNumber, status: o.status, orderDate: o.orderDate, totalAmount: o.totalAmount,
-          customer: o.customer.name, warehouse: o.warehouse.code, units: o.unitCount,
+          customer: o.customer.name, warehouse: o.warehouse?.code ?? null, units: o.unitCount,
         })),
       };
     },

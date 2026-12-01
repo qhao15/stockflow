@@ -441,7 +441,7 @@ function simulate({ warehouses, products, customers }, users) {
 
 const BUSINESS_TABLES = [
   'audit_logs', 'stock_movements', 'stock_transfers', 'sales_order_items', 'sales_orders',
-  'purchase_order_items', 'purchase_orders', 'stock', 'products', 'customers', 'suppliers',
+  'purchase_order_items', 'purchase_orders', 'stock', 'products', 'customer_accounts', 'customers', 'suppliers',
   'warehouses', 'categories',
 ];
 

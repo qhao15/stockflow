@@ -8,12 +8,15 @@ import Grid from '@mui/material/Grid2';
 import ArrowBackIcon from '@mui/icons-material/ArrowBack';
 import PictureAsPdfIcon from '@mui/icons-material/PictureAsPdf';
 import CloseIcon from '@mui/icons-material/Close';
+import CheckIcon from '@mui/icons-material/Check';
+import PhoneIphoneIcon from '@mui/icons-material/PhoneIphone';
 import api, { downloadFile, errorMessage } from '../../lib/api';
 import { useAuth } from '../../auth/AuthContext';
 import { money } from '../../lib/agGrid';
 import { formatDateTime } from '../../lib/format';
 import { StatusChip } from './status';
 import AuditHistory from '../../components/AuditHistory';
+import ConfirmOrderDialog from './ConfirmOrderDialog';
 
 function Field({ label, children }) {
   return (
@@ -32,6 +35,8 @@ export default function SalesOrderDetail() {
   const [order, setOrder] = useState(null);
   const [loadError, setLoadError] = useState('');
   const [cancelling, setCancelling] = useState(false);
+  const [confirming, setConfirming] = useState(false);
+  const [rejecting, setRejecting] = useState(false);
   const [reason, setReason] = useState('');
   const [busy, setBusy] = useState(false);
   const [downloading, setDownloading] = useState(false);
@@ -69,6 +74,22 @@ export default function SalesOrderDetail() {
     }
   };
 
+  const rejectOrder = async () => {
+    setBusy(true);
+    try {
+      const res = await api.post(`/sales-orders/${id}/reject`, { reason });
+      setOrder(res.data.salesOrder);
+      setToast({ severity: 'success', message: `${res.data.salesOrder.orderNumber} rejected - the customer sees the reason` });
+    } catch (err) {
+      if (err.response?.data?.salesOrder) setOrder(err.response.data.salesOrder);
+      setToast({ severity: 'error', message: errorMessage(err, 'Could not reject the order') });
+    } finally {
+      setBusy(false);
+      setRejecting(false);
+      setReason('');
+    }
+  };
+
   const downloadInvoice = async () => {
     setDownloading(true);
     try {
@@ -91,6 +112,10 @@ export default function SalesOrderDetail() {
   if (!order) return <Skeleton variant="rounded" height={420} />;
 
   const canCancel = order.status === 'completed' && can('sales_orders.cancel');
+  const canDecide = order.status === 'pending' && can('sales_orders.create');
+  // Pending and rejected orders never shipped, so they have no warehouse and no invoice.
+  const hasInvoice = Boolean(order.warehouse);
+  const seller = order.createdBy ?? order.confirmedBy;
 
   return (
     <Box sx={{ maxWidth: 1100 }}>
@@ -101,14 +126,36 @@ export default function SalesOrderDetail() {
         <StatusChip status={order.status} size="medium" />
         <Box sx={{ flexGrow: 1 }} />
         {canCancel && <Button color="error" startIcon={<CloseIcon />} onClick={() => setCancelling(true)}>Cancel order</Button>}
-        <Button variant="contained" startIcon={<PictureAsPdfIcon />} onClick={downloadInvoice} disabled={downloading}>
-          {downloading ? 'Preparing...' : 'Download invoice'}
-        </Button>
+        {canDecide && (
+          <>
+            <Button color="error" startIcon={<CloseIcon />} onClick={() => setRejecting(true)}>Reject</Button>
+            <Button variant="contained" color="success" startIcon={<CheckIcon />} onClick={() => setConfirming(true)}>Confirm</Button>
+          </>
+        )}
+        {hasInvoice && (
+          <Button variant="contained" startIcon={<PictureAsPdfIcon />} onClick={downloadInvoice} disabled={downloading}>
+            {downloading ? 'Preparing...' : 'Download invoice'}
+          </Button>
+        )}
       </Box>
 
+      {order.status === 'pending' && (
+        <Alert severity="warning" icon={<PhoneIphoneIcon />} sx={{ mb: 3 }}>
+          Sent from the customer app by {order.sentBy?.name} on {formatDateTime(order.sentBy?.at)}. No stock has been taken yet:
+          {canDecide ? ' confirm it to pick the warehouse and take the stock, or reject it with a reason the customer will see.' : ' it waits for someone to confirm it.'}
+        </Alert>
+      )}
+      {order.status === 'rejected' && (
+        <Alert severity="info" sx={{ mb: 3 }}>
+          Rejected by {order.cancelledBy?.name} on {formatDateTime(order.cancelledAt)}: {order.cancelReason}. No stock was taken.
+        </Alert>
+      )}
       {order.status === 'cancelled' && (
         <Alert severity="error" sx={{ mb: 3 }}>
-          Cancelled by {order.cancelledBy.name} on {formatDateTime(order.cancelledBy.at)}: {order.cancelReason}. The stock was returned to {order.warehouse.name}.
+          {order.cancelledBy
+            ? `Cancelled by ${order.cancelledBy.name} on ${formatDateTime(order.cancelledAt)}: ${order.cancelReason}.`
+            : `Cancelled by the customer in the app on ${formatDateTime(order.cancelledAt)}.`}
+          {order.warehouse ? ` The stock was returned to ${order.warehouse.name}.` : ' No stock had been taken.'}
         </Alert>
       )}
 
@@ -171,9 +218,14 @@ export default function SalesOrderDetail() {
                     {[order.customer.contactName, order.customer.phone].filter(Boolean).map((part) => ` · ${part}`).join('')}
                   </Typography>
                 </Field>
-                <Field label="Shipped from">{order.warehouse.name}</Field>
-                <Field label="Date">{formatDateTime(order.orderDate)}</Field>
-                <Field label="Sold by">{order.createdBy.name}</Field>
+                <Field label="Shipped from">{order.warehouse?.name}</Field>
+                <Field label={order.status === 'pending' || order.status === 'rejected' ? 'Sent' : 'Date'}>
+                  {formatDateTime(order.status === 'pending' || order.status === 'rejected' ? order.createdAt : order.orderDate)}
+                </Field>
+                {order.sentBy && <Field label="Sent from the customer app by">{order.sentBy.name}</Field>}
+                <Field label={order.sentBy ? 'Confirmed by' : 'Sold by'}>
+                  {seller && `${seller.name}${order.sentBy && order.confirmedBy ? ` on ${formatDateTime(order.confirmedBy.at)}` : ''}`}
+                </Field>
                 <Field label="Note">{order.note}</Field>
               </Stack>
             </CardContent>
@@ -189,7 +241,7 @@ export default function SalesOrderDetail() {
         <DialogContent>
           <DialogContentText>
             {order.orderNumber} will be cancelled and its {order.unitCount.toLocaleString()} unit{order.unitCount === 1 ? '' : 's'} returned
-            to {order.warehouse.name}. This can't be undone.
+            to {order.warehouse?.name}. This can't be undone.
           </DialogContentText>
           <TextField label="Reason" value={reason} onChange={(e) => setReason(e.target.value)} required autoFocus fullWidth
             multiline minRows={2} sx={{ mt: 2 }} inputProps={{ maxLength: 255 }} />
@@ -198,6 +250,37 @@ export default function SalesOrderDetail() {
           <Button onClick={() => setCancelling(false)} disabled={busy}>Back</Button>
           <Button variant="contained" color="error" onClick={cancelOrder} disabled={busy || !reason.trim()}>
             {busy ? 'Cancelling...' : 'Cancel order'}
+          </Button>
+        </DialogActions>
+      </Dialog>
+
+      {canDecide && (
+        <ConfirmOrderDialog
+          order={order}
+          open={confirming}
+          onClose={() => setConfirming(false)}
+          onConfirmed={(saved, { stale } = {}) => {
+            setOrder(saved);
+            if (stale) return;
+            setConfirming(false);
+            setToast({ severity: 'success', message: `${saved.orderNumber} confirmed - stock updated` });
+          }}
+        />
+      )}
+
+      <Dialog open={rejecting} onClose={busy ? undefined : () => setRejecting(false)} maxWidth="xs" fullWidth>
+        <DialogTitle>Reject order?</DialogTitle>
+        <DialogContent>
+          <DialogContentText>
+            {order.orderNumber} won't be filled. The customer sees it as rejected, with this reason.
+          </DialogContentText>
+          <TextField label="Reason for the customer" value={reason} onChange={(e) => setReason(e.target.value)} required autoFocus fullWidth
+            multiline minRows={2} sx={{ mt: 2 }} inputProps={{ maxLength: 255 }} />
+        </DialogContent>
+        <DialogActions>
+          <Button onClick={() => setRejecting(false)} disabled={busy}>Back</Button>
+          <Button variant="contained" color="error" onClick={rejectOrder} disabled={busy || !reason.trim()}>
+            {busy ? 'Rejecting...' : 'Reject order'}
           </Button>
         </DialogActions>
       </Dialog>
