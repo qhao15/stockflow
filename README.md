@@ -16,7 +16,7 @@ StockFlow tracks products across multiple warehouses, handles purchase orders fr
 
 **Live demo: [stockflow-ap0c.onrender.com](https://stockflow-ap0c.onrender.com)**. It runs on free hosting, so the first visit after a quiet spell can take about a minute while the server wakes up. Sign-up is closed, so use the [demo logins](#demo-logins).
 
-> **Status:** in active development, version **0.5.0**. Authentication, role-based access, the database schema with demo data, products, warehouses with stock and transfers, purchase orders, sales orders with PDF invoices, customers and suppliers, the audit log, dashboard charts and reports, browser tests that run in CI, a live deployment, and an AI chat assistant are done (see [Roadmap](#roadmap)).
+> **Status:** in active development, version **0.5.0**. Authentication, role-based access, the database schema with demo data, products, warehouses with stock and transfers, purchase orders, sales orders with PDF invoices, customers and suppliers, the audit log, dashboard charts and reports, browser tests that run in CI, a live deployment, and an AI chat assistant are done. The [customer app](#customer-app) (Flutter) is being built for v0.6 (see [Roadmap](#roadmap)).
 
 ## Tech stack
 
@@ -27,7 +27,7 @@ StockFlow tracks products across multiple warehouses, handles purchase orders fr
 | Database | MySQL 8 / MariaDB 10.4+ (via `mysql2`)                 |
 | Auth     | JSON Web Tokens (`jsonwebtoken`), `bcryptjs` password hashing |
 | Testing  | Node.js test runner (API and services), Playwright (browser) |
-| Mobile   | Flutter, for the customer app (planned, v0.6)          |
+| Mobile   | Flutter 3.50 (Dart) for the customer app: go_router, Provider, http, flutter_secure_storage, intl |
 
 ## Features
 
@@ -88,13 +88,16 @@ StockFlow tracks products across multiple warehouses, handles purchase orders fr
   - Opens as a small window above the button. A click outside it closes it and still does what it was meant to, such as following a menu link. It grows with the chat, and dragging the bar at its top (or the arrow keys) sets a height that is remembered; a double-click goes back to sizing by the chat. Several chats are kept in the browser for each user, with a list to switch between them, start a new one or delete one.
   - Limited to 10 questions a minute and 100 a day per user.
 
-### Coming soon
+### Customer app (v0.6, in progress)
 
-- **Customer app** (Flutter, Android first, see [v0.6](https://github.com/qhao15/stockflow/milestone/6)):
-  - Customers sign in with their own login. Staff invite them from the customer's page, and there is no open sign-up.
-  - Customers browse products with their sale price and availability (no cost prices or exact stock), send orders, and follow their status.
-  - They also see their order history, download invoices, and keep their contact details up to date.
-  - A customer's order waits as **Pending** until Staff confirm it and pick the warehouse. Only then is the stock taken, through the usual stock ledger.
+A Flutter app for the shop's customers, Android first and also in the browser (see [Customer app](#customer-app)):
+
+- Customers sign in with their own login. Staff invite them from the customer's page; there is no open sign-up.
+- A Home screen with a greeting, their orders at a glance and the modules, like the web app's Dashboard.
+- They browse products with their sale price and availability (no cost prices or exact stock), fill a cart and send orders.
+- A sent order waits as **Pending** until Staff confirm it and pick the warehouse. Only then is the stock taken, through the usual stock ledger.
+- They follow their orders, cancel one while it's pending, download invoices, and keep their contact details and password up to date.
+- An assistant answers questions about the products and their own orders, like the web app's.
 
 ### Stock traceability
 
@@ -225,7 +228,7 @@ customer app ── send ──▶ pending ── Staff confirm (pick warehouse)
 
 ### Customer app logins and API
 
-The server side of the [customer app](#coming-soon). Customers get their own logins, separate from staff accounts ([#50](https://github.com/qhao15/stockflow/issues/50)), and their own API under `/api/customer` ([#51](https://github.com/qhao15/stockflow/issues/51)).
+The server side of the [customer app](#customer-app). Customers get their own logins, separate from staff accounts ([#50](https://github.com/qhao15/stockflow/issues/50)), and their own API under `/api/customer` ([#51](https://github.com/qhao15/stockflow/issues/51)).
 
 - **Invite only, no sign-up.** On a customer's page, Staff click **Invite** with the person's name and email. They get a one-time code such as `K7QM-4XPA-2C`, valid for 7 days, shown once with a Copy button, and pass it on themselves (no email service needed). In the app, the customer enters their email, the code and a new password.
 - **Forgotten password:** **New code** on the same card. The old password keeps working until the new code is used, and using it signs out the customer's other devices.
@@ -236,6 +239,51 @@ The server side of the [customer app](#coming-soon). Customers get their own log
 - **A catalog without secrets.** Active products only, with the sale price and an availability label (In stock, Low or Out of stock, counted over the active warehouses) instead of a number. Cost prices, stock numbers and warehouses are never selected for the customer API ([`server/src/services/customerPortal.js`](server/src/services/customerPortal.js)), so they can't leak by mistake.
 - **Only their own orders.** A customer sees their own orders and lines, without the warehouse or staff names, and downloads the invoice of a completed order. Another customer's order answers `404`, the same as one that doesn't exist, so order ids can't be probed.
 - **Their own details.** A customer can change the contact person, email, phone, city and address, and their password (which signs out their other devices). The company name, code and staff notes stay with Staff.
+
+## Customer app
+
+A Flutter app in [`mobile/`](mobile/) for the shop's customers ([#53](https://github.com/qhao15/stockflow/issues/53)). It is built for Android first, and also runs in Chrome. It uses the customer API (see [Customer app logins and API](#customer-app-logins-and-api)), so it only ever sees what that customer may see.
+
+| Screen | What the customer can do |
+| ------ | ------------------------ |
+| Welcome | Sign in, or "I have an invite code" |
+| Set your password | Email, the code from Staff and a new password, then signed in. Also used after a forgotten password |
+| Home | "Good morning, Anna" (the same hours as the web app), the company name, tiles for orders waiting, completed orders and the cart, the latest order, and the modules |
+| Products | Search (name, SKU, brand), a category, "In stock" only, more products as you scroll; the price and an In stock / Low stock / Out of stock label |
+| Product | Details, a quantity, Add to cart (not for out-of-stock products) |
+| Cart | Change quantities, remove lines, the total, a note, **Send order** |
+| Orders | Filter by status (Pending, Completed, Rejected, Cancelled), more as you scroll, pull to refresh |
+| Order | Lines and totals, what the status means (with the reject reason), **Cancel order** while pending, **Download invoice** when completed |
+| Profile | Contact details (editable), change password, sign out |
+| Assistant | Chat about the shop's products and their own orders (the robot button at the top of every tab); answers stream in, with links that open the product or order. The last chat is kept on the phone |
+
+- **Signed in safely.** The token is kept in the phone's secure storage (the Android Keystore, or encrypted storage in the browser), never in a plain file. On start the app asks the server again, so a deactivated login or a changed password signs out. Any `401` signs out and shows "Your session ended".
+- **No secrets in the app.** Prices and availability come from the customer API, which never sends cost prices or stock numbers. The server checks every order again and uses its own prices.
+- **Clear states.** Every screen has loading, empty and error states, and "Can't reach the server" with Retry when there is no connection.
+- **The same rules as the server.** At most 50 products per order and 10,000 of one, with totals added up in cents. Money is shown in US dollars, like the web app.
+- **Plain `http://` in debug builds only**, for the server on your PC. A release build uses `https`.
+
+### Running the customer app
+
+You need the [Flutter SDK](https://docs.flutter.dev/get-started/install) (stable, 3.50 or newer) and, for Android, Android Studio with an emulator or a phone. Start the server first (`npm run dev`). Then create a login for a customer: open the customer in the web app, **App access** → **Invite**, and use the code in the app's "I have an invite code".
+
+```bash
+cd mobile
+flutter pub get
+```
+
+| Where | Command | Server address it uses |
+| ----- | ------- | ---------------------- |
+| Chrome (quickest) | `flutter run -d chrome --web-port 8080` | `http://localhost:5000`. Add `http://localhost:8080` to `CLIENT_URL` in `server/.env` (comma-separated), so the browser may call the API |
+| Android emulator | `flutter run -d emulator-5554` (see `flutter devices`) | `http://10.0.2.2:5000`, the emulator's name for your PC |
+| A phone on the same Wi-Fi | `flutter run --dart-define=API_URL=http://<your PC's IP>:5000` | Your PC's local address (`ipconfig`). Windows Firewall may ask to allow Node.js |
+| The live demo | add `--dart-define=API_URL=https://stockflow-ap0c.onrender.com` | The Render server |
+
+While it runs, `r` reloads your code changes in about a second, `R` restarts the app and `q` quits. The first Android build downloads Gradle and the Android NDK the template needs, which takes a while; later builds take a minute or two. On a PC with little memory, `mobile/android/gradle.properties` limits Gradle to 2 GB.
+
+To make an APK to install on a phone, run `flutter build apk --dart-define=API_URL=https://stockflow-ap0c.onrender.com`. It ends up in `mobile/build/app/outputs/flutter-apk/`. It is signed with the debug key, which is fine for a demo but not for an app store.
+
+The app icon is made from the web app's logo ([`client/public/logo.svg`](client/public/logo.svg)), saved as pictures in `mobile/assets/icon/`. After changing them, run `dart run flutter_launcher_icons` in `mobile/`.
 
 ## Audit log module
 
@@ -256,6 +304,17 @@ The server side of the [customer app](#coming-soon). Customers get their own log
 - **Always an answer.** Free models are often busy, so `AI_MODEL` can list backups: when a model answers busy (`503`), out of quota (`429`) or retired (`404`), the next one takes the question, and the one that answered keeps it for the rest of its lookups. If they all fail before any text was sent, or the provider is slower than 30 seconds, the basic assistant answers that question instead. A model that keeps calling lookups is stopped after 4 rounds. Closing the chat stops a call that is still running.
 - **The key stays on the server.** The browser talks only to `/api/chat`; the per-user limits (10 questions a minute, 100 a day) cap what one account can spend.
 - **Tests** ([`server/tests/chat.test.js`](server/tests/chat.test.js)) never call a real provider: a fake one on a local port answers with scripted lookups, streamed in pieces like a real one, and the tests check what the model was sent and given back.
+
+### The assistant in the customer app
+
+The [customer app](#customer-app) has its own assistant ([#57](https://github.com/qhao15/stockflow/issues/57)), at `POST /api/customer/chat`, with the same AI provider, backups, streaming and fallback as the web one.
+
+- **Its own lookups, nothing more** ([`server/src/chat/customerTools.js`](server/src/chat/customerTools.js)): the catalog with availability labels (`search_products`), the customer's orders (`my_orders`), one of their orders by number (`order_details`) and their last purchase (`last_purchase`). They are built on the same services as the customer API, so they never return stock numbers, cost prices, warehouses or staff names.
+- **The customer comes from the login.** Every lookup takes the customer from the signed-in login, never from the question or the model. Another customer's order number is "not found", and a staff lookup the model asks for anyway is refused.
+- **Instructions for customers** ([`customerAssistant.js`](server/src/chat/customerAssistant.js)): only the shop's products and the customer's orders, links to app screens (`[SKU](/products/ID)`, `[SO number](/orders/ID)`), how to order, cancel or get an invoice, and the customer's own language.
+- **A basic assistant for customers** answers when there is no AI: products, my orders, waiting orders, one order by number, the last purchase, and how-to questions.
+- **Limits** of 10 questions a minute and 100 a day per customer login. Staff tokens are refused.
+- **Tests** ([`server/tests/customerChat.test.js`](server/tests/customerChat.test.js)): the basic answers, own orders only, another customer's order not found, no stock numbers or cost prices in any answer, and with a fake AI provider: only the customer lookups are offered, and a failing provider hands over to the basic assistant.
 
 ## Reports and performance
 
@@ -362,7 +421,7 @@ stockflow/
 │   ├── src/
 │   │   ├── auth/               # permissions.js (role -> permission matrix), middleware.js (JWT + permission checks), customerAuth.js (customer app tokens)
 │   │   ├── db/                 # pool.js (MySQL pool + auto-create database), schema.js (tables, created on startup)
-│   │   ├── chat/               # The assistant: read-only lookups per permission (tools.js), the AI assistant, and the basic one without AI
+│   │   ├── chat/               # The assistant: read-only lookups per permission (tools.js), the AI assistant, the basic one without AI, and the customer app's (customerTools.js, customerAssistant.js)
 │   │   ├── routes/             # API routes (health, auth, users, account, categories, products, warehouses, stock, suppliers, customers and their app logins, purchase and sales orders, audit logs, reports, chat, and the customer app: sign-in and its API)
 │   │   ├── services/           # Product, stock and order logic, stock ledger (changeStock, transfers, adjustments), audit log, reports, Excel, PDF invoices
 │   │   ├── validators/         # common.js (email/password, cancel reason), product.js (shared by the API and the import), stock.js, orders, contact.js
@@ -370,7 +429,18 @@ stockflow/
 │   │   └── index.js            # Entry point: checks .env, prepares the database, starts the server
 │   └── tests/                  # API and service tests against MySQL, incl. concurrency (npm test)
 ├── e2e/                        # Playwright browser tests (npm run test:e2e)
-├── mobile/                     # (planned, v0.6) Flutter customer app
+├── mobile/                     # Flutter customer app (see "Customer app")
+│   ├── lib/
+│   │   ├── api/                # api_client.dart (token, errors, offline), models.dart
+│   │   ├── state/              # auth_state.dart (sign-in kept in secure storage), cart_state.dart, chat_state.dart, token_store.dart
+│   │   ├── screens/            # Welcome and sign-in, Home, Products, Cart, Orders, Profile, Assistant
+│   │   ├── widgets/            # Status and stock labels, loading / empty / error views, money and dates
+│   │   ├── invoice/            # Saves the invoice PDF: opened on the phone, downloaded in the browser
+│   │   ├── app.dart            # Routes, sign-in redirects, the five tabs
+│   │   └── config.dart         # The server address (API_URL)
+│   ├── assets/icon/            # The app icon, made from client/public/logo.svg
+│   ├── test/                   # Unit and widget tests (flutter test)
+│   └── android/, web/          # The Android and browser projects
 ├── ERD.md                      # Entity Relationship Diagram
 ├── SECURITY.md                 # How to report a vulnerability
 ├── scripts/wait-for-api.js     # Lets `npm run dev` start the frontend once the API is up
@@ -384,6 +454,7 @@ stockflow/
 
 - [Node.js](https://nodejs.org/) 24, which CI and the live site use (React Router 7 needs at least 20)
 - MySQL 8 or MariaDB 10.4+ running locally (e.g. MySQL Community Server or XAMPP)
+- Only for the customer app: the [Flutter SDK](https://docs.flutter.dev/get-started/install) 3.50+, and Android Studio for Android (see [Running the customer app](#running-the-customer-app))
 
 ### 1. Clone and install
 
@@ -448,6 +519,8 @@ To fill the app with data and get a demo account for each role, run the seed (se
 ```bash
 npm run seed --prefix server
 ```
+
+To try the customer app as well, see [Running the customer app](#running-the-customer-app).
 
 ### Creating accounts
 
@@ -549,6 +622,8 @@ Passwords must be at least 8 characters. This is also the way to reset a forgott
 | POST   | `/api/customer/orders/:id/cancel` | Customer token | Withdraw an own order while it is pending |
 | GET    | `/api/customer/orders/:id` | Customer token | One own order with its lines; another customer's order is `404` |
 | GET    | `/api/customer/orders/:id/invoice.pdf` | Customer token | The invoice of an own completed order |
+| GET    | `/api/customer/chat/options` | Customer token | Whether the AI or the basic assistant answers, and the customer's lookups |
+| POST   | `/api/customer/chat` | Customer token | Ask the assistant about products and own orders: `messages: [{ role, content }]`; streamed like `/api/chat`. 10 a minute and 100 a day per login |
 | GET    | `/api/customer/profile` | Customer token | The login and its company's contact details |
 | PATCH  | `/api/customer/profile` | Customer token | Change `contactName`, `email`, `phone`, `city`, `address` |
 | POST   | `/api/customer/profile/password` | Customer token | `currentPassword`, `newPassword`; returns a new token, other devices are signed out |
@@ -575,6 +650,7 @@ The tests run against the database in `server/.env`. Each file creates its own t
 | `rateLimit.test.js` | Successful logins never count; the 11th failed attempt gets `429` |
 | `permissions.test.js` | Each role has exactly the permissions in the table above, and every route answers `403` exactly when it should; admins can't demote themselves |
 | `customers.test.js` | Generated codes; validation; search; totals leave out cancelled orders; a customer with orders can only be deactivated |
+| `customerChat.test.js` | The customer assistant answers about products (availability, never stock numbers or cost) and only the customer's own orders; another customer's order is not found; staff tokens are refused; with a fake AI: only the four customer lookups are offered, a staff lookup is refused, and a failing provider hands over to the basic assistant |
 | `customerApp.test.js` | The catalog shows availability and never cost or stock numbers, and leaves out inactive products; filters and sorting; each customer sees only their own orders (another's is `404`), without warehouse or staff names; invoices for own completed orders only; the profile can't change the company name or code, and its changes are logged with the customer as author; a password change needs the current one and signs out other devices; staff tokens are refused everywhere |
 | `customerAccounts.test.js` | Invite → accept → sign in; only a hash of the code is stored; a code works once, with its own email, before it expires; a new code resets a forgotten password and signs out old sessions; customer and staff tokens never open each other's routes; deactivating a login or its customer ends its sessions; the audit log names Staff or the customer login, never the code |
 | `audit.test.js` | One audit row per committed change, with only the changed fields; none for a rolled-back change; no password or hash ever stored; orders, stock moves and role changes logged with details; filters; Admin only |
@@ -589,6 +665,24 @@ The tests run against the database in `server/.env`. Each file creates its own t
 | `purchaseOrders.test.js` | Receiving twice at once adds stock once; an error on any line rolls back the receipt; status rules; stale draft edits refused |
 | `salesOrders.test.js` | The last unit can't be sold twice; a short line deducts nothing; prices copied onto lines; a double cancel returns stock once; invoice PDF |
 | `customerOrders.test.js` | An order from the app takes no stock and counts as no sale while pending; confirming takes the stock from the chosen warehouse (and short stock changes nothing); rejecting needs a reason the customer sees; the customer withdraws only their own pending order; two confirms at once take the stock once; at most 10 waiting; stock equals its movements |
+
+### Customer app tests
+
+```bash
+cd mobile
+flutter analyze   # no warnings allowed
+flutter test
+```
+
+They run without a server or a device: the API is a fake inside the tests.
+
+| File | What it proves |
+| ---- | -------------- |
+| `cart_state_test.dart` | Adding a product again adds to its line; totals are exact to the cent; a quantity of 0 removes a line; the same limits as the server (50 lines, 10,000 per line) |
+| `api_client_test.dart` | The token and JSON are sent, and empty filters are left out of the address; an error answer becomes the server's message; no answer is "can't reach the server"; a `401` signs out a session but not a wrong password; a non-JSON error page still gives a readable message |
+| `app_test.dart` | The whole app with a fake server: sign-in checks the fields and shows a wrong password, then Home greets the customer by name; a saved sign-in opens the app signed in; a product goes into the cart and the order is sent with its lines and note, landing on "waiting for confirmation" with the cart empty again; the assistant opens from Home, answers, and its link opens the order |
+| `home_test.dart` | The greeting follows the time of day, with the same hours as the web app |
+| `chat_test.dart` | The assistant's streamed answer is put together and kept for next time; the conversation sent leaves out failed answers and stays within the server's limit; no connection says so; New chat and signing out clear it; links open app screens, and any other address stays plain text |
 
 ### Browser tests
 
@@ -724,5 +818,6 @@ Progress is tracked on the [project board](https://github.com/users/qhao15/proje
 - [x] Customer accounts: Staff invite customers, who then sign in ([#50](https://github.com/qhao15/stockflow/issues/50))
 - [x] Customer API: products, the customer's own orders, invoices and profile ([#51](https://github.com/qhao15/stockflow/issues/51))
 - [x] Customer orders: pending until Staff confirm or reject them ([#52](https://github.com/qhao15/stockflow/issues/52))
-- [ ] Flutter customer app in `mobile/` ([#53](https://github.com/qhao15/stockflow/issues/53))
+- [x] Flutter customer app in `mobile/` ([#53](https://github.com/qhao15/stockflow/issues/53))
+- [x] Assistant in the customer app ([#57](https://github.com/qhao15/stockflow/issues/57))
 - [ ] Customer app: tests, CI and docs ([#54](https://github.com/qhao15/stockflow/issues/54))

@@ -1,5 +1,6 @@
 // The assistant with an AI model: the model reads the conversation, calls the read-only lookups
-// in tools.js that this user's role may use, and writes the answer, which streams back in parts.
+// it is given, and writes the answer, which streams back in parts. Staff get the lookups in
+// tools.js that their role may use; customers in the app get their own (customerTools.js).
 // It talks to any provider with an OpenAI-compatible chat API (Google Gemini, Groq, OpenRouter,
 // Ollama), chosen by AI_BASE_URL, AI_API_KEY and AI_MODEL. The key never leaves the server.
 import { runTool, toolsFor } from './tools.js';
@@ -21,7 +22,7 @@ export function aiConfig() {
 }
 
 // Today as YYYY-MM-DD in the app's time zone (pool.js sets it for Node).
-const today = () => {
+export const today = () => {
   const d = new Date();
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 };
@@ -42,8 +43,16 @@ How to answer:
 - Answer in the language the user writes in.
 - For anything unrelated to StockFlow, say briefly that you can only help with StockFlow.`;
 
-// The role's lookups in the provider's format. The schemas in tools.js are already JSON Schema.
-const toolDefinitions = (user) => toolsFor(user).map((tool) => ({
+// What the model gets for one person: its instructions, the lookups it may call (with a JSON
+// Schema input each) and how to run one. The staff setup follows the user's role.
+export const staffSetup = (user) => ({
+  instructions: instructions(user),
+  tools: toolsFor(user),
+  run: (name, args) => runTool(name, args, user),
+});
+
+// The lookups in the provider's format. The schemas are already JSON Schema.
+const toolDefinitions = (tools) => tools.map((tool) => ({
   type: 'function',
   function: { name: tool.name, description: tool.description, parameters: tool.input },
 }));
@@ -66,18 +75,18 @@ function checkArgs(schema, args) {
 
 // Runs one tool call and returns its result as text for the model. Refusals and bad
 // arguments go back to the model as errors to explain, not as a failed answer.
-async function runToolCall(call, user) {
+async function runToolCall(call, setup) {
   let args;
   try {
     args = call.function.arguments ? JSON.parse(call.function.arguments) : {};
   } catch {
     return JSON.stringify({ error: 'The arguments were not valid JSON' });
   }
-  const tool = toolsFor(user).find((t) => t.name === call.function.name);
+  const tool = setup.tools.find((t) => t.name === call.function.name);
   const invalid = tool ? checkArgs(tool.input, args) : null;
   if (invalid) return JSON.stringify({ error: invalid });
   try {
-    return JSON.stringify(await runTool(call.function.name, args, user));
+    return JSON.stringify(await setup.run(call.function.name, args));
   } catch (err) {
     if (err.status === 403) return JSON.stringify({ error: "This user's role does not have access to this" });
     if (err.status === 400) return JSON.stringify({ error: err.message });
@@ -147,13 +156,14 @@ async function* complete({ config, model, messages, tools, finalRound, signal })
   return { role: 'assistant', content: content || null, ...(toolCalls.length ? { tool_calls: toolCalls } : {}) };
 }
 
-// Answers the latest question in the conversation. Yields the answer in parts.
-export async function* reply({ messages, user, signal }) {
+// Answers the latest question in the conversation. Yields the answer in parts. setup: the
+// instructions and lookups (staffSetup for a staff user).
+export async function* reply({ messages, user, signal, setup = staffSetup(user) }) {
   const config = aiConfig();
   if (!config) throw new AiProviderError('No AI provider is set up');
-  const tools = toolDefinitions(user);
+  const tools = toolDefinitions(setup.tools);
   const history = [
-    { role: 'system', content: instructions(user) },
+    { role: 'system', content: setup.instructions },
     ...messages.map(({ role, content }) => ({ role, content })),
   ];
 
@@ -182,7 +192,7 @@ export async function* reply({ messages, user, signal }) {
     }
     history.push(message);
     for (const call of message.tool_calls) {
-      history.push({ role: 'tool', tool_call_id: call.id, content: await runToolCall(call, user) });
+      history.push({ role: 'tool', tool_call_id: call.id, content: await runToolCall(call, setup) });
     }
   }
   throw new AiProviderError(`No answer after ${MAX_ROUNDS} rounds of lookups`);

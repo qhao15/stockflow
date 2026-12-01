@@ -229,6 +229,13 @@ const ENDPOINTS = [
   ['get', '/customer/orders/:id/invoice.pdf', 'Customer app', 'The PDF invoice of a completed order', {
     auth: 'customer', file: 'pdf', errors: { 404: "Not found, or another customer's order", 409: 'Not completed' },
   }],
+  ['get', '/customer/chat/options', 'Customer app', "Whether the AI or the basic assistant answers, and the customer's lookups", { auth: 'customer' }],
+  ['post', '/customer/chat', 'Customer app', 'Ask the assistant about products and own orders; the answer streams back as server-sent events', {
+    auth: 'customer',
+    stream: true,
+    body: object({ messages: list(object({ role: oneOf('user', 'assistant'), content: string }, ['role', 'content'])) }, ['messages']),
+    errors: { 400: 'Invalid conversation or question too long', 429: 'Too many questions, per minute or per day' },
+  }],
   ['get', '/customer/profile', 'Customer app', "The signed-in login and its company's contact details", { auth: 'customer' }],
   ['patch', '/customer/profile', 'Customer app', 'Change the contact details; the code and company name stay with Staff', {
     auth: 'customer', body: object({ contactName: string, email: { type: 'string', format: 'email' }, phone: string, city: string, address: string }), errors: { 400: 'Invalid input' },
