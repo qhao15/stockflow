@@ -1,7 +1,9 @@
 // Selling through the screens: stock goes down, can't be oversold and comes back on a cancel.
 import { readFile } from 'node:fs/promises';
 import { expect, test } from '@playwright/test';
-import { apiAs, clearLogin, createCustomer, createProduct, createTestUser, createWarehouse, signIn, stockOf } from './helpers.js';
+import {
+  apiAs, clearLogin, createCustomer, createProduct, createTestUser, createWarehouse, newEmail, newPassword, signIn, stockOf,
+} from './helpers.js';
 
 let page;
 let api;
@@ -130,4 +132,55 @@ test('Staff can download the invoice but not cancel the order', async () => {
   expect(file.suggestedFilename()).toBe(`invoice-${salesOrder.orderNumber}.pdf`);
   const content = await readFile(await file.path());
   expect(content.subarray(0, 5).toString()).toBe('%PDF-');
+});
+
+// The customer's side, through the API: an app login for the customer, and an order sent with it.
+async function sendFromApp(product, quantity) {
+  const email = newEmail('buyer');
+  const { code } = await api.post(`/customers/${customer.id}/accounts`, { name: 'E2E Buyer', email });
+  const accepted = await page.request.post('/api/customer/auth/accept-invite', { data: { email, code, password: newPassword() } });
+  const { token } = await accepted.json();
+  const sent = await page.request.post('/api/customer/orders', {
+    data: { items: [{ productId: product.id, quantity }] }, headers: { Authorization: `Bearer ${token}` },
+  });
+  expect(sent.status()).toBe(201);
+  return (await sent.json()).order;
+}
+
+test('an order from the customer app waits as pending, then Staff confirm it from a warehouse or reject it', async () => {
+  const product = await createProduct(api, { warehouseId: warehouse.id, quantity: 20 });
+  const first = await sendFromApp(product, 6);
+  const second = await sendFromApp(product, 2);
+  expect(await stockOf(api, product.id, warehouse.id)).toBe(20); // nothing taken yet
+
+  // The Dashboard says orders are waiting, and leads to them.
+  await signIn(page, staff);
+  await expect(page.getByText(/from the customer app (is|are) waiting for confirmation/)).toBeVisible();
+  await page.getByRole('link', { name: 'Review' }).click();
+  await expect(page).toHaveURL(/\/sales-orders\?status=pending$/);
+  await expect(page.getByRole('combobox', { name: 'Status' })).toHaveText('Pending');
+  await page.getByRole('link', { name: first.orderNumber }).click();
+
+  await expect(page.getByText('Sent from the customer app by E2E Buyer')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Download invoice' })).toBeHidden();
+  await page.getByRole('button', { name: 'Confirm', exact: true }).click();
+  const dialog = page.getByRole('dialog', { name: `Confirm ${first.orderNumber}` });
+  await dialog.getByRole('combobox', { name: 'Ship from' }).click();
+  await page.getByRole('option', { name: new RegExp(warehouse.name) }).click();
+  await expect(dialog.getByRole('row', { name: product.sku })).toContainText('20');
+  await dialog.getByRole('button', { name: 'Confirm order' }).click();
+
+  await expect(page.getByText(`${first.orderNumber} confirmed - stock updated`)).toBeVisible();
+  await expect(page.getByText('Completed', { exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Download invoice' })).toBeVisible();
+  expect(await stockOf(api, product.id, warehouse.id)).toBe(14);
+
+  // The second one is rejected, with a reason; its stock never moves.
+  await page.goto(`/sales-orders/${second.id}`);
+  await page.getByRole('button', { name: 'Reject' }).click();
+  await page.getByLabel('Reason for the customer').fill('We stopped selling this colour');
+  await page.getByRole('button', { name: 'Reject order' }).click();
+  await expect(page.getByText('Rejected by E2E Tester')).toContainText('We stopped selling this colour');
+  await expect(page.getByRole('button', { name: 'Confirm', exact: true })).toBeHidden();
+  expect(await stockOf(api, product.id, warehouse.id)).toBe(14);
 });

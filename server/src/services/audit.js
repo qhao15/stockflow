@@ -13,6 +13,8 @@ export const AUDIT_ACTIONS = [
   'create', 'update', 'delete', 'import', 'adjust', 'transfer', 'approve', 'receive', 'cancel', 'password_change',
   // Customer app logins, logged on their customer: an invite (or a new code) and its acceptance.
   'invite', 'accept_invite',
+  // Orders from the customer app.
+  'confirm', 'reject',
 ];
 
 // Never stored, whatever the caller passes.

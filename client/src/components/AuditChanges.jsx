@@ -15,6 +15,8 @@ export const AUDIT_ACTIONS = {
   password_change: { label: 'Password changed', color: 'default' },
   invite: { label: 'App login invited', color: 'info' },
   accept_invite: { label: 'Invite accepted', color: 'success' },
+  confirm: { label: 'Confirmed', color: 'success' },
+  reject: { label: 'Rejected', color: 'error' },
 };
 
 export const AUDIT_ENTITIES = {

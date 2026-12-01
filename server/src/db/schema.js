@@ -187,18 +187,25 @@ const tables = [
   ) ENGINE=InnoDB`,
 
   // A sale deducts stock when it is created; cancelling puts it back.
+  // A staff order is completed when it is created. An order from the customer app starts as
+  // pending, without a warehouse and without stock taken, until Staff confirm it (then it is
+  // completed, like any other) or reject it. A pending order cancelled by the customer, and a
+  // rejected one, never took stock. cancelled_* also records who rejected it and why.
   `CREATE TABLE IF NOT EXISTS sales_orders (
     id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
     order_number VARCHAR(20) NOT NULL UNIQUE,
     customer_id INT UNSIGNED NOT NULL,
-    warehouse_id INT UNSIGNED NOT NULL,
-    status ENUM('completed', 'cancelled') NOT NULL DEFAULT 'completed',
+    warehouse_id INT UNSIGNED NULL,
+    status ENUM('pending', 'completed', 'cancelled', 'rejected') NOT NULL DEFAULT 'completed',
     order_date DATETIME NOT NULL,
     subtotal DECIMAL(14, 2) NOT NULL DEFAULT 0,
     discount DECIMAL(14, 2) NOT NULL DEFAULT 0,
     total_amount DECIMAL(14, 2) NOT NULL DEFAULT 0,
     note VARCHAR(500) NULL,
-    created_by INT UNSIGNED NOT NULL,
+    created_by INT UNSIGNED NULL,
+    customer_account_id INT UNSIGNED NULL,
+    confirmed_by INT UNSIGNED NULL,
+    confirmed_at DATETIME NULL,
     cancelled_by INT UNSIGNED NULL,
     cancelled_at DATETIME NULL,
     cancel_reason VARCHAR(255) NULL,
@@ -208,6 +215,8 @@ const tables = [
     CONSTRAINT fk_so_customer FOREIGN KEY (customer_id) REFERENCES customers (id),
     CONSTRAINT fk_so_warehouse FOREIGN KEY (warehouse_id) REFERENCES warehouses (id),
     CONSTRAINT fk_so_created_by FOREIGN KEY (created_by) REFERENCES users (id),
+    CONSTRAINT fk_so_customer_account FOREIGN KEY (customer_account_id) REFERENCES customer_accounts (id) ON DELETE SET NULL,
+    CONSTRAINT fk_so_confirmed_by FOREIGN KEY (confirmed_by) REFERENCES users (id),
     CONSTRAINT fk_so_cancelled_by FOREIGN KEY (cancelled_by) REFERENCES users (id)
   ) ENGINE=InnoDB`,
 
@@ -304,6 +313,20 @@ const addedColumns = [
   ['audit_logs', 'entity_label', 'VARCHAR(150) NULL AFTER entity_id'],
   // A change made by a customer in the app rather than by a staff user.
   ['audit_logs', 'customer_account_id', 'INT UNSIGNED NULL AFTER user_id'],
+  // Orders from the customer app: who sent it, and who confirmed it.
+  ['sales_orders', 'customer_account_id', 'INT UNSIGNED NULL AFTER created_by'],
+  ['sales_orders', 'confirmed_by', 'INT UNSIGNED NULL AFTER customer_account_id'],
+  ['sales_orders', 'confirmed_at', 'DATETIME NULL AFTER confirmed_by'],
+];
+
+// Columns whose definition changed after release: [table, column, new definition, the
+// COLUMN_TYPE and IS_NULLABLE it has once changed]. Changed only if it differs.
+const changedColumns = [
+  // Pending and rejected orders from the customer app, which have no warehouse and no staff creator.
+  ['sales_orders', 'status', "ENUM('pending', 'completed', 'cancelled', 'rejected') NOT NULL DEFAULT 'completed'",
+    "enum('pending','completed','cancelled','rejected')", 'NO'],
+  ['sales_orders', 'warehouse_id', 'INT UNSIGNED NULL', 'int(10) unsigned', 'YES'],
+  ['sales_orders', 'created_by', 'INT UNSIGNED NULL', 'int(10) unsigned', 'YES'],
 ];
 
 // Runs once, right after its column is added.
@@ -325,6 +348,8 @@ const addedIndexes = [
 const addedForeignKeys = [
   ['purchase_orders', 'fk_po_cancelled_by', 'FOREIGN KEY (cancelled_by) REFERENCES users (id)'],
   ['audit_logs', 'fk_audit_customer_account', 'FOREIGN KEY (customer_account_id) REFERENCES customer_accounts (id) ON DELETE SET NULL'],
+  ['sales_orders', 'fk_so_customer_account', 'FOREIGN KEY (customer_account_id) REFERENCES customer_accounts (id) ON DELETE SET NULL'],
+  ['sales_orders', 'fk_so_confirmed_by', 'FOREIGN KEY (confirmed_by) REFERENCES users (id)'],
 ];
 
 // Another process (a parallel test file, a second server starting) may have just made the same
@@ -353,6 +378,18 @@ export async function ensureSchema() {
       const added = await alter(`ALTER TABLE ${table} ADD COLUMN ${column} ${definition}`);
       const backfill = backfills[`${table}.${column}`];
       if (added && backfill) await pool.query(backfill);
+    }
+  }
+  for (const [table, column, definition, type, nullable] of changedColumns) {
+    const [[current]] = await pool.query(
+      `SELECT COLUMN_TYPE AS type, IS_NULLABLE AS nullable FROM information_schema.COLUMNS
+       WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ? AND COLUMN_NAME = ?`,
+      [table, column]
+    );
+    // MySQL 8 leaves out integer display widths (int unsigned), MariaDB keeps them (int(10) unsigned).
+    const sameType = current && current.type.replace(/\(\d+\)/, '') === type.replace(/\(\d+\)/, '');
+    if (current && (!sameType || current.nullable !== nullable)) {
+      await pool.query(`ALTER TABLE ${table} MODIFY COLUMN ${column} ${definition}`);
     }
   }
   for (const [table, name, columns] of addedIndexes) {

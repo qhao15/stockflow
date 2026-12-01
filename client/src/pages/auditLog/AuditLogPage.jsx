@@ -30,7 +30,7 @@ function summary(row) {
   if (row.action === 'import') return `${row.changes?.created ?? 0} created, ${row.changes?.updated ?? 0} updated`;
   if (row.action === 'transfer') return `${row.changes?.quantity} × ${row.changes?.product}: ${row.changes?.from} → ${row.changes?.to}`;
   if (row.action === 'update') return fields.join(', ');
-  if (row.action === 'cancel') return row.changes?.reason ?? '';
+  if (['cancel', 'reject'].includes(row.action)) return row.changes?.reason ?? '';
   if (['invite', 'accept_invite'].includes(row.action)) return row.changes?.login ?? '';
   return '';
 }

@@ -59,7 +59,7 @@ const productFilters = [
 ];
 const productExportFilters = productFilters.filter((p) => !['offset', 'limit'].includes(p.name));
 const PO_STATUSES = ['draft', 'approved', 'received', 'cancelled'];
-const SO_STATUSES = ['completed', 'cancelled'];
+const SO_STATUSES = ['pending', 'completed', 'cancelled', 'rejected'];
 
 // ---------- endpoints ----------
 
@@ -172,8 +172,15 @@ const ENDPOINTS = [
     query: [...paging, ...sorting, search, query('status', oneOf(...SO_STATUSES)), query('customerId', integer), query('warehouseId', integer), ...dates],
   }],
   ['get', '/sales-orders/:id', 'Sales orders', 'One order with its lines', { auth: 'sales_orders.view', errors: { 404: 'Not found' } }],
-  ['get', '/sales-orders/:id/invoice.pdf', 'Sales orders', 'The PDF invoice', { auth: 'sales_orders.view', file: 'pdf', errors: { 404: 'Not found' } }],
+  ['get', '/sales-orders/:id/invoice.pdf', 'Sales orders', 'The PDF invoice', { auth: 'sales_orders.view', file: 'pdf', errors: { 404: 'Not found', 409: 'Pending or rejected: no invoice' } }],
   ['post', '/sales-orders', 'Sales orders', 'Create and complete an order; deducts stock', { auth: 'sales_orders.create', body: salesOrder, ok: 201, errors: { 400: 'Invalid input', 409: 'A line is short of stock' } }],
+  ['post', '/sales-orders/:id/confirm', 'Sales orders', 'Confirm an order from the customer app: pick the warehouse; deducts stock', {
+    auth: 'sales_orders.create', body: object({ warehouseId: integer, discount: number }, ['warehouseId']),
+    errors: { 400: 'Invalid input', 404: 'Not found', 409: 'Not pending any more, a line is short of stock, or the customer is inactive' },
+  }],
+  ['post', '/sales-orders/:id/reject', 'Sales orders', 'Reject an order from the customer app, with a reason the customer sees', {
+    auth: 'sales_orders.create', body: cancel, errors: { 400: 'A reason is required', 404: 'Not found', 409: 'Not pending any more' },
+  }],
   ['post', '/sales-orders/:id/cancel', 'Sales orders', 'Cancel an order; returns the stock', { auth: 'sales_orders.cancel', body: cancel, errors: { 400: 'A reason is required', 404: 'Not found', 409: 'Already cancelled' } }],
 
   ['get', '/audit-logs', 'Audit log', 'Every change, newest first', {
@@ -203,6 +210,32 @@ const ENDPOINTS = [
     body: credentials, okSchema: 'CustomerSession', errors: { 401: 'Invalid email or password', 403: 'Login deactivated', 429: 'Too many failed attempts' },
   }],
   ['get', '/customer/auth/me', 'Customer app', 'The signed-in customer login', { auth: 'customer', okSchema: 'CurrentAccount' }],
+  ['get', '/customer/products', 'Customer app', 'The catalog: active products with sale price and availability (no cost, no stock numbers)', {
+    auth: 'customer', okSchema: 'Page',
+    query: [...paging, search, query('categoryId', integer), query('inStock', boolean, 'true: leave out products that are out of stock'), query('sort', oneOf('name', 'price')), query('dir', oneOf('asc', 'desc'))],
+  }],
+  ['get', '/customer/products/:id', 'Customer app', 'One active product', { auth: 'customer', errors: { 404: 'Not found or inactive' } }],
+  ['get', '/customer/categories', 'Customer app', 'Categories that have active products', { auth: 'customer' }],
+  ['get', '/customer/orders', 'Customer app', "This customer's orders, newest first", { auth: 'customer', query: orderHistory(...SO_STATUSES), okSchema: 'Page' }],
+  ['post', '/customer/orders', 'Customer app', 'Send an order; it waits as pending until Staff confirm it', {
+    auth: 'customer', ok: 201,
+    body: object({ note: string, items: list(object({ productId: integer, quantity: integer }, ['productId', 'quantity'])) }, ['items']),
+    errors: { 400: 'Invalid input, or a product is not available', 403: 'The customer is inactive', 409: 'Too many orders waiting already' },
+  }],
+  ['post', '/customer/orders/:id/cancel', 'Customer app', 'Withdraw an own order while it is still pending', {
+    auth: 'customer', errors: { 404: "Not found, or another customer's order", 409: 'Not pending any more' },
+  }],
+  ['get', '/customer/orders/:id', 'Customer app', "One of this customer's orders with its lines", { auth: 'customer', errors: { 404: "Not found, or another customer's order" } }],
+  ['get', '/customer/orders/:id/invoice.pdf', 'Customer app', 'The PDF invoice of a completed order', {
+    auth: 'customer', file: 'pdf', errors: { 404: "Not found, or another customer's order", 409: 'Not completed' },
+  }],
+  ['get', '/customer/profile', 'Customer app', "The signed-in login and its company's contact details", { auth: 'customer' }],
+  ['patch', '/customer/profile', 'Customer app', 'Change the contact details; the code and company name stay with Staff', {
+    auth: 'customer', body: object({ contactName: string, email: { type: 'string', format: 'email' }, phone: string, city: string, address: string }), errors: { 400: 'Invalid input' },
+  }],
+  ['post', '/customer/profile/password', 'Customer app', 'Change the password; returns a new token and signs out other devices', {
+    auth: 'customer', body: object({ currentPassword: string, newPassword: string }, ['currentPassword', 'newPassword']), okSchema: 'CustomerSession', errors: { 400: 'Invalid or wrong password' },
+  }],
 ];
 
 // ---------- building the document ----------

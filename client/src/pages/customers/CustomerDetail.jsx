@@ -132,7 +132,8 @@ export default function CustomerDetail() {
 
       <Grid container spacing={2} sx={{ mb: 3 }}>
         <Grid size={{ xs: 6, md: 3 }}>
-          <Stat label="Orders" value={stats.orderCount.toLocaleString()} hint={stats.cancelledCount ? `+ ${stats.cancelledCount} cancelled` : 'completed'} />
+          <Stat label="Orders" value={stats.orderCount.toLocaleString()}
+            hint={[stats.cancelledCount && `+ ${stats.cancelledCount} cancelled`, stats.pendingCount && `${stats.pendingCount} waiting`].filter(Boolean).join(' · ') || 'completed'} />
         </Grid>
         <Grid size={{ xs: 6, md: 3 }}><Stat label="Revenue" value={money.format(stats.revenue)} hint="completed orders" /></Grid>
         <Grid size={{ xs: 6, md: 3 }}><Stat label="Average order" value={money.format(stats.averageOrder)} /></Grid>
@@ -200,9 +201,9 @@ export default function CustomerDetail() {
                           </Link>
                         </TableCell>
                         <TableCell align="center">{formatDateTime(o.orderDate)}</TableCell>
-                        <TableCell align="center">{o.warehouse.code}</TableCell>
+                        <TableCell align="center">{o.warehouse?.code ?? '—'}</TableCell>
                         <TableCell align="center">{o.itemCount}</TableCell>
-                        <TableCell align="right" sx={{ textDecoration: o.status === 'cancelled' ? 'line-through' : 'none' }}>{money.format(o.totalAmount)}</TableCell>
+                        <TableCell align="right" sx={{ textDecoration: ['cancelled', 'rejected'].includes(o.status) ? 'line-through' : 'none' }}>{money.format(o.totalAmount)}</TableCell>
                         <TableCell align="center"><StatusChip status={o.status} /></TableCell>
                       </TableRow>
                     ))}

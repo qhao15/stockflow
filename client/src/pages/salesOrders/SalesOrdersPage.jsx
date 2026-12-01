@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Link as RouterLink, useNavigate } from 'react-router-dom';
+import { Link as RouterLink, useNavigate, useSearchParams } from 'react-router-dom';
 import { AgGridReact } from 'ag-grid-react';
 import {
   Alert, Box, Button, InputAdornment, Link, MenuItem, Snackbar, TextField, Typography,
@@ -19,10 +19,13 @@ export default function SalesOrdersPage() {
   const { can } = useAuth();
   const canOpenCustomer = can('customers.view');
   const navigate = useNavigate();
+  // ?status=pending: from the Dashboard's "waiting for confirmation".
+  const [searchParams] = useSearchParams();
+  const startStatus = SO_STATUSES[searchParams.get('status')] ? searchParams.get('status') : '';
   const [warehouses, setWarehouses] = useState([]);
   const [total, setTotal] = useState(null);
   const [search, setSearch] = useState('');
-  const [filters, setFilters] = useState({ search: '', status: '', warehouseId: '', from: '', to: '' });
+  const [filters, setFilters] = useState({ search: '', status: startStatus, warehouseId: '', from: '', to: '' });
   // So a slow reply for older filters can't overwrite the count.
   const latestFilters = useRef(filters);
   latestFilters.current = filters;
@@ -84,7 +87,7 @@ export default function SalesOrdersPage() {
         <Link component={RouterLink} to={`/customers/${data.customer.id}`} underline="hover">{value}</Link>
       ) : value),
     },
-    { colId: 'warehouse', headerName: 'Warehouse', width: 110, minWidth: 110, cellStyle: center, headerClass: 'header-center', valueGetter: ({ data }) => data?.warehouse.code },
+    { colId: 'warehouse', headerName: 'Warehouse', width: 110, minWidth: 110, cellStyle: center, headerClass: 'header-center', valueGetter: ({ data }) => (data ? data.warehouse?.code ?? '—' : undefined) },
     { colId: 'items', headerName: 'Lines', width: 80, minWidth: 80, sortable: false, cellStyle: center, headerClass: 'header-center', valueGetter: ({ data }) => data?.itemCount },
     { colId: 'totalAmount', field: 'totalAmount', headerName: 'Total', width: 130, minWidth: 130, cellStyle: center, headerClass: 'header-center', valueFormatter: ({ value }) => (value == null ? '' : money.format(value)) },
     { colId: 'orderDate', field: 'orderDate', headerName: 'Date', width: 155, minWidth: 155, headerClass: 'header-center', valueFormatter: ({ value }) => formatDateTime(value) },
@@ -92,7 +95,7 @@ export default function SalesOrdersPage() {
       colId: 'status', field: 'status', headerName: 'Status', width: 120, minWidth: 120, cellStyle: center, headerClass: 'header-center',
       cellRenderer: ({ value }) => value && <StatusChip status={value} />,
     },
-    { colId: 'createdBy', headerName: 'Sold by', width: 120, minWidth: 120, cellStyle: center, headerClass: 'header-center', sortable: false, valueGetter: ({ data }) => data?.createdBy?.name },
+    { colId: 'createdBy', headerName: 'Sold by', width: 120, minWidth: 120, cellStyle: center, headerClass: 'header-center', sortable: false, valueGetter: ({ data }) => (data?.sentBy ? 'Customer app' : (data?.createdBy ?? data?.confirmedBy)?.name) },
   ], [canOpenCustomer]);
 
   const defaultColDef = useMemo(() => ({ sortable: true, resizable: true }), []);
@@ -103,7 +106,7 @@ export default function SalesOrdersPage() {
       <Box sx={{ display: 'flex', alignItems: 'flex-start', gap: 2, mb: 2 }}>
         <Box sx={{ flexGrow: 1 }}>
           <Typography variant="h5" fontWeight={700}>Sales Orders</Typography>
-          <Typography color="text.secondary">Creating an order takes the goods out of stock; cancelling puts them back.</Typography>
+          <Typography color="text.secondary">Creating an order takes the goods out of stock; cancelling puts them back. Orders from the customer app wait as Pending until they're confirmed.</Typography>
         </Box>
         {can('sales_orders.create') && (
           <Button variant="contained" startIcon={<AddIcon />} onClick={() => navigate('/sales-orders/new')}>New sales order</Button>

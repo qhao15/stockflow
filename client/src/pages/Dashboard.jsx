@@ -1,7 +1,7 @@
 import { lazy, Suspense, useEffect, useState } from 'react';
 import { Link as RouterLink } from 'react-router-dom';
 import {
-  Alert, Box, Card, CardActionArea, CardContent, Chip, Skeleton, Typography,
+  Alert, Box, Button, Card, CardActionArea, CardContent, Chip, Skeleton, Typography,
 } from '@mui/material';
 import Grid from '@mui/material/Grid2';
 import TrendingUpIcon from '@mui/icons-material/TrendingUp';
@@ -127,6 +127,16 @@ export default function Dashboard() {
       </Box>
 
       {summaryError && <Alert severity="error" sx={{ mb: 2 }}>{summaryError}</Alert>}
+      {summary?.pendingOrders > 0 && can('sales_orders.view') && (
+        <Alert
+          severity="warning"
+          sx={{ mb: 2 }}
+          action={<Button color="inherit" size="small" component={RouterLink} to="/sales-orders?status=pending">Review</Button>}
+        >
+          {summary.pendingOrders === 1 ? '1 order' : `${summary.pendingOrders.toLocaleString()} orders`} from the customer app
+          {summary.pendingOrders === 1 ? ' is' : ' are'} waiting for confirmation.
+        </Alert>
+      )}
       <Grid container spacing={2} sx={{ mb: 3 }}>
         {visibleKpis.map(({ label, value, hint, to, icon: Icon, color }) => {
           const content = (

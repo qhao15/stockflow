@@ -18,17 +18,28 @@ export function validateSalesOrder(body) {
   const note = String(body.note ?? '').trim();
   if (note.length > 500) return { error: 'Note can be at most 500 characters' };
 
-  // Checked as text so 0.29 stays exactly 29 cents.
-  const discountText = String(body.discount ?? '').trim() || '0';
-  if (!/^\d+(\.\d{1,2})?$/.test(discountText)) return { error: 'Discount must be an amount of 0 or more, with at most 2 decimals' };
-  const discount = Number(discountText);
+  const discount = parseDiscount(body.discount);
+  if (discount === null) return { error: 'Discount must be an amount of 0 or more, with at most 2 decimals' };
 
-  if (!Array.isArray(body.items) || body.items.length === 0) return { error: 'Add at least one product' };
-  if (body.items.length > MAX_ITEMS) return { error: `An order can have at most ${MAX_ITEMS} lines` };
+  const { items, error } = validateItems(body.items, MAX_ITEMS);
+  if (error) return { error };
 
+  return { values: { customerId, warehouseId, discount, note: note || null, items } };
+}
+
+// Checked as text so 0.29 stays exactly 29 cents. null if invalid.
+function parseDiscount(value) {
+  const text = String(value ?? '').trim() || '0';
+  return /^\d+(\.\d{1,2})?$/.test(text) ? Number(text) : null;
+}
+
+// 1 to max lines, each product at most once, whole quantities of at least 1.
+function validateItems(list, max) {
+  if (!Array.isArray(list) || list.length === 0) return { error: 'Add at least one product' };
+  if (list.length > max) return { error: `An order can have at most ${max} lines` };
   const items = [];
   const seen = new Set();
-  for (const [i, item] of body.items.entries()) {
+  for (const [i, item] of list.entries()) {
     const line = `Line ${i + 1}`;
     const productId = positiveId(item?.productId);
     const quantity = Number(item?.quantity);
@@ -40,6 +51,28 @@ export function validateSalesOrder(body) {
     }
     items.push({ productId, quantity });
   }
+  return { items };
+}
 
-  return { values: { customerId, warehouseId, discount, note: note || null, items } };
+// An order from the customer app: products and quantities, and an optional note. The customer
+// comes from the login, the prices from the products, and the warehouse from Staff later.
+const MAX_APP_ITEMS = 50;
+const MAX_APP_QUANTITY = 10_000;
+export function validateCustomerOrder(body) {
+  const note = String(body.note ?? '').trim();
+  if (note.length > 500) return { error: 'Note can be at most 500 characters' };
+  const { items, error } = validateItems(body.items, MAX_APP_ITEMS);
+  if (error) return { error };
+  const tooMany = items.findIndex((i) => i.quantity > MAX_APP_QUANTITY);
+  if (tooMany >= 0) return { error: `Line ${tooMany + 1}: at most ${MAX_APP_QUANTITY.toLocaleString('en-US')} per line` };
+  return { values: { note: note || null, items } };
+}
+
+// Confirming a pending order: the warehouse it ships from, and an optional discount.
+export function validateConfirm(body) {
+  const warehouseId = positiveId(body.warehouseId);
+  if (!warehouseId) return { error: 'Choose the warehouse the goods ship from' };
+  const discount = parseDiscount(body.discount);
+  if (discount === null) return { error: 'Discount must be an amount of 0 or more, with at most 2 decimals' };
+  return { values: { warehouseId, discount } };
 }

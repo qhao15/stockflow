@@ -177,18 +177,21 @@ erDiagram
         int id PK
         varchar order_number UK
         int customer_id FK
-        int warehouse_id FK "ships from"
-        enum status "completed | cancelled"
-        datetime order_date
+        int warehouse_id FK "ships from; NULL while pending"
+        enum status "pending | completed | cancelled | rejected"
+        datetime order_date "the sale; for an app order, when confirmed"
         decimal subtotal
         decimal discount
         decimal total_amount
         varchar note
-        int created_by FK
-        int cancelled_by FK
+        int created_by FK "staff orders; NULL for app orders"
+        int customer_account_id FK "sent from the customer app by"
+        int confirmed_by FK
+        datetime confirmed_at
+        int cancelled_by FK "also who rejected it"
         datetime cancelled_at
-        varchar cancel_reason
-        timestamp created_at
+        varchar cancel_reason "also why it was rejected"
+        timestamp created_at "when it was sent"
         timestamp updated_at
     }
 
@@ -249,6 +252,7 @@ erDiagram
     %% Customer app
     customers ||--o{ customer_accounts : "signs in as"
     users |o--o{ customer_accounts : "invited by"
+    customer_accounts |o--o{ sales_orders : "sends"
     users ||--o{ user_preferences : "saves"
 
     %% Ledger references (no foreign key, see notes)
@@ -273,6 +277,7 @@ erDiagram
 | users | orders, transfers, movements | 1 – many | Who created, approved, received or cancelled |
 | users | audit_logs | 0..1 – many | Who did it; kept as NULL if the user is deleted |
 | customers | customer_accounts | 1 – many | Logins for the customer app, one per person; deleted with the customer |
+| customer_accounts | sales_orders | 0..1 – many | Orders sent from the customer app; they wait as `pending` (no warehouse, no stock taken) until Staff confirm or reject them |
 | customer_accounts | audit_logs | 0..1 – many | A change made by a customer in the app, instead of a staff user |
 | users | user_preferences | 1 – many | Saved UI settings (e.g. grid columns); deleted with the user |
 

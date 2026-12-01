@@ -80,6 +80,7 @@ export async function getSummary({ includeRevenue }) {
      FROM sales_orders
      WHERE status = 'completed' AND order_date >= DATE_FORMAT(NOW() - INTERVAL 1 MONTH, '%Y-%m-01')`
   );
+  const [[pending]] = await pool.query("SELECT COUNT(*) AS count FROM sales_orders WHERE status = 'pending'");
   const [[products]] = await pool.query(
     `SELECT COUNT(*) AS active, COALESCE(SUM(${lowStockCount('p')} > 0), 0) AS low_stock
      FROM products p WHERE p.is_active = 1`
@@ -89,6 +90,8 @@ export async function getSummary({ includeRevenue }) {
     ordersLastMonth: Number(orders.orders_last_month),
     activeProducts: Number(products.active),
     lowStockProducts: Number(products.low_stock),
+    // Orders from the customer app waiting for Staff to confirm or reject them.
+    pendingOrders: Number(pending.count),
   };
   if (includeRevenue) {
     summary.revenueThisMonth = Number(orders.revenue_this_month);
