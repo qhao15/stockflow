@@ -3,7 +3,10 @@
 import { Router } from 'express';
 import bcrypt from 'bcryptjs';
 import { pool, withTransaction } from '../db/pool.js';
-import { apiLimiter } from '../auth/rateLimit.js';
+import { apiLimiter, customerChatDailyLimiter, customerChatLimiter } from '../auth/rateLimit.js';
+import { answerCustomer, customerAssistantKind } from '../chat/customerAssistant.js';
+import { CUSTOMER_TOOLS } from '../chat/customerTools.js';
+import { streamAnswer } from './chat.js';
 import { publicAccount, ACCOUNT_SQL, requireCustomer, signCustomerToken } from '../auth/customerAuth.js';
 import { audit, auditContext } from '../services/audit.js';
 import { buildInvoicePdf } from '../services/invoicePdf.js';
@@ -217,5 +220,18 @@ router.post('/profile/password', async (req, res, next) => {
     next(err);
   }
 });
+
+// ---------- the assistant ----------
+
+// GET /api/customer/chat/options - whether the AI or the basic assistant answers, and its lookups.
+router.get('/chat/options', (req, res) => {
+  res.json({ enabled: true, assistant: customerAssistantKind(), tools: CUSTOMER_TOOLS.map((t) => t.name) });
+});
+
+// POST /api/customer/chat { messages } - the answer as server-sent events, like /api/chat. It
+// only looks up the catalog and this customer's own orders. 10 a minute and 100 a day per login.
+router.post('/chat', customerChatLimiter, customerChatDailyLimiter, (req, res) => streamAnswer(req, res, ({ messages, signal, answered }) => (
+  answerCustomer({ messages, account: req.customerAccount, signal, answered })
+)));
 
 export default router;

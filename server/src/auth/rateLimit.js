@@ -26,6 +26,20 @@ export const chatLimiter = limiter({
   keyGenerator: perUser,
   message: 'Too many questions, please wait a minute',
 });
+// The same limits for the customer app's assistant, per customer login.
+const perCustomer = (req) => `customer-${req.customerAccount.id}`;
+export const customerChatLimiter = limiter({
+  windowMs: 60 * 1000,
+  limit: 10,
+  keyGenerator: perCustomer,
+  message: 'Too many questions, please wait a minute',
+});
+export const customerChatDailyLimiter = limiter({
+  windowMs: 24 * 60 * 60 * 1000,
+  limit: 100,
+  keyGenerator: perCustomer,
+  message: "You've reached today's limit for the assistant. Please try again tomorrow.",
+});
 export const chatDailyLimiter = limiter({
   windowMs: 24 * 60 * 60 * 1000,
   limit: 100,

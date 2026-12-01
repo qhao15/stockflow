@@ -18,7 +18,7 @@ router.get('/options', (req, res) => {
 });
 
 // The conversation so far, oldest first, ending with the user's new question.
-function validateMessages(messages) {
+export function validateMessages(messages) {
   if (!Array.isArray(messages) || messages.length === 0) return 'messages must be a non-empty list';
   if (messages.length > MAX_MESSAGES) return `The conversation is too long: at most ${MAX_MESSAGES} messages. Start a new one.`;
   for (const m of messages) {
@@ -31,9 +31,11 @@ function validateMessages(messages) {
   return null;
 }
 
-// POST /api/chat { messages } - the answer as server-sent events: { type: 'text', text } parts,
-// then { type: 'done', assistant: 'ai' or 'basic' (which one answered) }, or { type: 'error', message } if it fails after it started.
-router.post('/', chatLimiter, chatDailyLimiter, async (req, res) => {
+// Streams an answer as server-sent events: { type: 'text', text } parts, then
+// { type: 'done', assistant: 'ai' or 'basic' (which one answered) }, or { type: 'error', message }
+// if it fails after it started. produce({ messages, signal, answered }) yields the text parts.
+// Also used by the customer app's assistant (customerApp.js).
+export async function streamAnswer(req, res, produce) {
   const error = validateMessages(req.body.messages);
   if (error) return res.status(400).json({ message: error });
 
@@ -52,7 +54,7 @@ router.post('/', chatLimiter, chatDailyLimiter, async (req, res) => {
   try {
     const messages = req.body.messages.map(({ role, content }) => ({ role, content }));
     const answered = {};
-    for await (const text of answer({ messages, user: req.user, signal: stop.signal, answered })) {
+    for await (const text of produce({ messages, signal: stop.signal, answered })) {
       if (stop.signal.aborted) return;
       send({ type: 'text', text });
     }
@@ -63,6 +65,11 @@ router.post('/', chatLimiter, chatDailyLimiter, async (req, res) => {
     send({ type: 'error', message: 'Sorry, something went wrong while answering. Please try again.' });
   }
   res.end();
-});
+}
+
+// POST /api/chat { messages } - the answer as server-sent events (see streamAnswer).
+router.post('/', chatLimiter, chatDailyLimiter, (req, res) => streamAnswer(req, res, ({ messages, signal, answered }) => (
+  answer({ messages, user: req.user, signal, answered })
+)));
 
 export default router;
