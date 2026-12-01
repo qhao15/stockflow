@@ -10,6 +10,10 @@ export const demoUsers = [
   { email: 'staff2@stockflow.demo', name: 'Do Van C', role: 'staff' },
 ];
 
+// A login for the customer app, for the first customer (the one with the most history), with
+// the same password as the demo accounts.
+export const demoCustomerLogin = { email: 'customer@stockflow.demo', name: 'Demo Buyer' };
+
 // share: fraction of customers (and so of sales) located near this warehouse.
 export const warehouses = [
   { code: 'HN', name: 'Hanoi Warehouse', city: 'Hanoi', address: '12 Pham Van Dong, Bac Tu Liem, Hanoi', share: 0.4 },

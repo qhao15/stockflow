@@ -339,7 +339,7 @@ const backfills = {
 };
 
 // Indexes for tables that already exist (new databases get them from CREATE TABLE). Chosen
-// by measuring on the large seed: see "Performance" in the README.
+// by measuring on the large seed: see "Reports and performance" in docs/DETAILS.md.
 const addedIndexes = [
   ['sales_orders', 'idx_so_status_date', '(status, order_date)'],
 ];

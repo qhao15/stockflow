@@ -42,6 +42,18 @@ updates:
       - dependency-name: '*'
         update-types: [version-update:semver-major]
 
+  # The Flutter customer app's packages, in one PR.
+  - package-ecosystem: pub
+    directory: /mobile
+    schedule:
+      interval: monthly
+    ignore:
+      - dependency-name: '*'
+        update-types: [version-update:semver-major]
+    groups:
+      mobile-minor:
+        patterns: ['*']
+
   # All actions in one PR: they share ci.yml, so separate PRs conflict with each other.
   - package-ecosystem: github-actions
     directory: /

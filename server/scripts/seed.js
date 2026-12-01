@@ -14,7 +14,7 @@ import bcrypt from 'bcryptjs';
 import { ensureDatabase, pool } from '../src/db/pool.js';
 import { ensureSchema } from '../src/db/schema.js';
 import {
-  DEMO_PASSWORD, brandCodes, cancelReasons, catalog, customerNames, demoUsers, people, streets,
+  DEMO_PASSWORD, brandCodes, cancelReasons, catalog, customerNames, demoCustomerLogin, demoUsers, people, streets,
   suppliers as supplierDefs, warehouses as warehouseDefs,
 } from './seed-data.js';
 
@@ -115,6 +115,24 @@ async function upsertDemoUsers() {
   const [rows] = await pool.query('SELECT id, email, role FROM users WHERE email IN (?)', [demoUsers.map((u) => u.email)]);
   const byRole = (role) => rows.filter((r) => r.role === role).map((r) => r.id);
   return { admin: byRole('admin')[0], manager: byRole('manager')[0], staff: byRole('staff') };
+}
+
+// The customer app's demo login, on the customer with the most orders. Logins are cleared with
+// the business data, so it is made again on every seed.
+async function addDemoCustomerLogin() {
+  const [[customer]] = await pool.query(
+    "SELECT customer_id AS id, COUNT(*) AS orders FROM sales_orders WHERE status = 'completed' GROUP BY customer_id ORDER BY orders DESC LIMIT 1"
+  );
+  if (!customer) return null;
+  const passwordHash = await bcrypt.hash(seedPassword, 10);
+  await pool.query(
+    `INSERT INTO customer_accounts (customer_id, name, email, password_hash, password_changed_at) VALUES (?, ?, ?, ?, NOW())
+     ON DUPLICATE KEY UPDATE customer_id = VALUES(customer_id), name = VALUES(name), password_hash = VALUES(password_hash),
+       password_changed_at = NOW(), is_active = 1, invite_code_hash = NULL, invite_expires_at = NULL`,
+    [customer.id, demoCustomerLogin.name, demoCustomerLogin.email, passwordHash]
+  );
+  const [[{ name }]] = await pool.query('SELECT name FROM customers WHERE id = ?', [customer.id]);
+  return name;
 }
 
 function personName() {
@@ -581,6 +599,8 @@ try {
     console.log(`Rows pointing to a missing parent: ${result.orphans}`);
     console.log(`Revenue: $${Number(result.revenue).toLocaleString()} | low-stock rows: ${result.low_stock} | purchase orders waiting: ${result.draft_pos} draft, ${result.approved_pos} approved`);
     console.log(`Demo accounts (password ${process.env.SEED_PASSWORD ? 'from SEED_PASSWORD' : DEMO_PASSWORD}): ${demoUsers.map((u) => u.email).join(', ')}`);
+    const shop = await addDemoCustomerLogin();
+    if (shop) console.log(`Customer app demo login: ${demoCustomerLogin.email} (${shop}), same password`);
     console.log(`Done in ${((Date.now() - started) / 1000).toFixed(1)}s`);
     if (result.mismatched || result.orphans) process.exitCode = 1;
   }
