@@ -6,7 +6,7 @@ import ExpandMoreIcon from '@mui/icons-material/ExpandMore';
 import api from '../lib/api';
 import { useAuth } from '../auth/AuthContext';
 import { formatDateTime } from '../lib/format';
-import AuditChanges, { ActionChip } from './AuditChanges';
+import AuditChanges, { ActionChip, auditAuthor } from './AuditChanges';
 
 const PAGE_SIZE = 10;
 
@@ -18,7 +18,7 @@ function Entry({ row }) {
       <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5 }}>
         <ActionChip action={row.action} />
         <Box sx={{ flexGrow: 1, minWidth: 0 }}>
-          <Typography variant="body2" fontWeight={500} noWrap>{row.user?.name ?? 'Deleted user'}</Typography>
+          <Typography variant="body2" fontWeight={500} noWrap>{auditAuthor(row) ?? 'Deleted user'}</Typography>
           <Typography variant="caption" color="text.secondary">{formatDateTime(row.createdAt)}</Typography>
         </Box>
         {hasDetails && (

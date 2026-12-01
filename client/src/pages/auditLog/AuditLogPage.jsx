@@ -8,7 +8,7 @@ import SearchIcon from '@mui/icons-material/Search';
 import ExpandMoreIcon from '@mui/icons-material/ExpandMore';
 import api, { errorMessage } from '../../lib/api';
 import { formatDateTime } from '../../lib/format';
-import AuditChanges, { AUDIT_ACTIONS, AUDIT_ENTITIES, ActionChip } from '../../components/AuditChanges';
+import AuditChanges, { AUDIT_ACTIONS, AUDIT_ENTITIES, ActionChip, auditAuthor } from '../../components/AuditChanges';
 
 // Where a logged record can be opened. Deleted records still link; their page says "not found".
 const recordPath = (row) => ({
@@ -31,6 +31,7 @@ function summary(row) {
   if (row.action === 'transfer') return `${row.changes?.quantity} × ${row.changes?.product}: ${row.changes?.from} → ${row.changes?.to}`;
   if (row.action === 'update') return fields.join(', ');
   if (row.action === 'cancel') return row.changes?.reason ?? '';
+  if (['invite', 'accept_invite'].includes(row.action)) return row.changes?.login ?? '';
   return '';
 }
 
@@ -43,7 +44,7 @@ function Row({ row }) {
       <TableRow hover sx={{ '& > td': { borderBottom: open ? 'none' : undefined } }}>
         <TableCell sx={{ whiteSpace: 'nowrap' }}>{formatDateTime(row.createdAt)}</TableCell>
         <TableCell>
-          {row.user ? row.user.name : <Typography component="span" color="text.disabled">Deleted user</Typography>}
+          {auditAuthor(row) ?? <Typography component="span" color="text.disabled">Deleted user</Typography>}
           <Typography variant="caption" color="text.secondary" sx={{ display: 'block' }}>{row.ip}</Typography>
         </TableCell>
         <TableCell><ActionChip action={row.action} /></TableCell>

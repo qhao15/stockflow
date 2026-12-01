@@ -13,6 +13,8 @@ export const AUDIT_ACTIONS = {
   receive: { label: 'Received', color: 'success' },
   cancel: { label: 'Cancelled', color: 'error' },
   password_change: { label: 'Password changed', color: 'default' },
+  invite: { label: 'App login invited', color: 'info' },
+  accept_invite: { label: 'Invite accepted', color: 'success' },
 };
 
 export const AUDIT_ENTITIES = {
@@ -27,6 +29,9 @@ export const AUDIT_ENTITIES = {
   supplier: 'Supplier',
   user: 'User',
 };
+
+// Who made a change: a staff user, or a customer in the customer app. null: the account was deleted.
+export const auditAuthor = (row) => row.user?.name ?? (row.customerAccount ? `${row.customerAccount.name} (customer app)` : null);
 
 export function ActionChip({ action }) {
   const a = AUDIT_ACTIONS[action] ?? { label: action, color: 'default' };

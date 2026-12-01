@@ -157,6 +157,22 @@ erDiagram
         timestamp updated_at
     }
 
+    customer_accounts {
+        int id PK
+        int customer_id FK "CASCADE on customer delete"
+        varchar name "the person"
+        varchar email UK "signs in with it"
+        varchar password_hash "NULL until the invite is accepted"
+        timestamp password_changed_at
+        char invite_code_hash UK "SHA-256 of the one-time code"
+        datetime invite_expires_at
+        tinyint is_active
+        datetime last_login_at
+        int created_by FK "SET NULL on user delete"
+        timestamp created_at
+        timestamp updated_at
+    }
+
     sales_orders {
         int id PK
         varchar order_number UK
@@ -189,6 +205,7 @@ erDiagram
     audit_logs {
         bigint id PK
         int user_id FK "SET NULL on user delete"
+        int customer_account_id FK "when a customer did it in the app"
         varchar action
         varchar entity_type
         int entity_id
@@ -227,6 +244,11 @@ erDiagram
 
     %% Audit and settings
     users |o--o{ audit_logs : "performed"
+    customer_accounts |o--o{ audit_logs : "performed in the app"
+
+    %% Customer app
+    customers ||--o{ customer_accounts : "signs in as"
+    users |o--o{ customer_accounts : "invited by"
     users ||--o{ user_preferences : "saves"
 
     %% Ledger references (no foreign key, see notes)
@@ -250,6 +272,8 @@ erDiagram
 | warehouses | stock_transfers | 1 – many (twice) | Source and destination warehouse |
 | users | orders, transfers, movements | 1 – many | Who created, approved, received or cancelled |
 | users | audit_logs | 0..1 – many | Who did it; kept as NULL if the user is deleted |
+| customers | customer_accounts | 1 – many | Logins for the customer app, one per person; deleted with the customer |
+| customer_accounts | audit_logs | 0..1 – many | A change made by a customer in the app, instead of a staff user |
 | users | user_preferences | 1 – many | Saved UI settings (e.g. grid columns); deleted with the user |
 
 ## Design notes
@@ -280,6 +304,11 @@ erDiagram
 
 - **`version` columns** on `stock` and `products` support optimistic locking: an update includes `WHERE version = ?`, and if another user changed the row first, 0 rows are updated and the request is retried or rejected.
 - The alternative for stock is `SELECT ... FOR UPDATE` inside the order transaction.
+
+### Customer app logins
+
+- **`customer_accounts` is separate from `users`.** Customers are not staff: they have no role and no permissions, and their tokens are marked as customer tokens, so no staff route accepts them (and the other way round).
+- **No sign-up:** Staff invite a person. The one-time code (valid 7 days) is stored only as a SHA-256 hash; it is random enough that a fast hash is safe, and it can be looked up. `password_hash` stays `NULL` until the code is used. A new code is also how a forgotten password is reset.
 
 ### Roles
 

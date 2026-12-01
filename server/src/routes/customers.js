@@ -6,6 +6,8 @@ import { apiLimiter } from '../auth/rateLimit.js';
 import { getCustomer, listCities, listCustomers } from '../services/customers.js';
 import { listSalesOrders } from '../services/salesOrders.js';
 import { validateContact } from '../validators/contact.js';
+import { inviteAccount, listAccounts, newCode, setAccountActive, validateInvite } from '../services/customerAccounts.js';
+import { sendAppError } from '../services/errors.js';
 
 const router = Router();
 const canView = requirePermission('customers.view');
@@ -63,6 +65,62 @@ router.get('/:id/orders', canView, async (req, res, next) => {
     res.json(await listSalesOrders({ customerId: id, status: req.query.status }, paging(req.query)));
   } catch (err) {
     next(err);
+  }
+});
+
+// ---------- customer app logins ----------
+
+// GET /api/customers/:id/accounts - the customer's logins for the app, with their status.
+router.get('/:id/accounts', canView, async (req, res, next) => {
+  const id = parseId(req.params.id);
+  try {
+    const customer = id && await getCustomer(id);
+    if (!customer) return res.status(404).json({ message: 'Customer not found' });
+    res.json({ accounts: await listAccounts(id) });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// POST /api/customers/:id/accounts { name, email } - invites a person. The code is in this
+// answer only: Staff pass it on to the customer.
+router.post('/:id/accounts', canManage, async (req, res, next) => {
+  const id = parseId(req.params.id);
+  if (!id) return res.status(404).json({ message: 'Customer not found' });
+  const { values, error } = validateInvite(req.body);
+  if (error) return res.status(400).json({ message: error });
+  try {
+    const result = await withTransaction((conn) => inviteAccount(conn, auditContext(req), id, values));
+    res.status(201).json(result);
+  } catch (err) {
+    sendAppError(res, err, next);
+  }
+});
+
+// POST /api/customers/:id/accounts/:accountId/invite - a new code: the invite expired, or the
+// customer forgot their password.
+router.post('/:id/accounts/:accountId/invite', canManage, async (req, res, next) => {
+  const id = parseId(req.params.id);
+  const accountId = parseId(req.params.accountId);
+  if (!id || !accountId) return res.status(404).json({ message: 'Login not found' });
+  try {
+    res.json(await withTransaction((conn) => newCode(conn, auditContext(req), id, accountId)));
+  } catch (err) {
+    sendAppError(res, err, next);
+  }
+});
+
+// PATCH /api/customers/:id/accounts/:accountId { isActive } - turn a login off or on again.
+router.patch('/:id/accounts/:accountId', canManage, async (req, res, next) => {
+  const id = parseId(req.params.id);
+  const accountId = parseId(req.params.accountId);
+  if (!id || !accountId) return res.status(404).json({ message: 'Login not found' });
+  if (typeof req.body.isActive !== 'boolean') return res.status(400).json({ message: 'isActive must be true or false' });
+  try {
+    const account = await withTransaction((conn) => setAccountActive(conn, auditContext(req), id, accountId, req.body.isActive));
+    res.json({ account });
+  } catch (err) {
+    sendAppError(res, err, next);
   }
 });
 

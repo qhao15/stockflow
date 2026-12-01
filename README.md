@@ -70,6 +70,7 @@ StockFlow tracks products across multiple warehouses, handles purchase orders fr
   - List with search (name, code, contact, phone, email), city and status filters, and orders, revenue and last order per customer, sortable to find the best customers.
   - Detail page with contact details, totals (orders, revenue, average order, last order) and the order history.
   - Add and edit, deactivate a customer with orders (delete only one without), and "+ New customer" right inside the sales order form.
+  - **App access** (see [Customer app logins](#customer-app-logins)): invite a customer's people to the customer app with a one-time code, give a new code for a forgotten password, and deactivate a login.
 - **Audit log** (Admin, see [Audit log module](#audit-log-module)):
   - Every change in the app, with who made it, when, from which IP, and the values before and after.
   - Audit Log page with filters (record, type, action, user, dates) and rows that expand to a before → after table.
@@ -203,6 +204,17 @@ Product brands are real; suppliers, customers and people are fictional. SKUs fol
 - **Quick add while selling.** The customer search in the sales order form has "+ New customer"; the new customer is selected straight away. Staff can do this, because they take the orders.
 - **Shared validation** for customers and suppliers ([`server/src/validators/contact.js`](server/src/validators/contact.js)): name required, email optional but valid and stored lowercase, phone digits with `+ - ( )` and spaces.
 
+### Customer app logins
+
+The first part of the [customer app](#coming-soon) ([#50](https://github.com/qhao15/stockflow/issues/50)): customers get their own logins, separate from staff accounts.
+
+- **Invite only, no sign-up.** On a customer's page, Staff click **Invite** with the person's name and email. They get a one-time code such as `K7QM-4XPA-2C`, valid for 7 days, shown once with a Copy button, and pass it on themselves (no email service needed). In the app, the customer enters their email, the code and a new password.
+- **Forgotten password:** **New code** on the same card. The old password keeps working until the new code is used, and using it signs out the customer's other devices.
+- **Codes are stored only as a SHA-256 hash.** A code is random enough (50 bits) for a fast hash, which can then be looked up. It works once, with its own email, until it expires. A wrong email and a wrong code get the same answer, and the attempts count towards the login rate limit.
+- **Two kinds of login that never mix.** Customer tokens are marked as customer tokens: every staff route refuses them, and the customer routes refuse staff tokens. Without the mark, customer login 5 could pass as staff user 5.
+- **Turned off at once.** Deactivating a login, or the whole customer, ends its sessions on the next request.
+- **In the audit log.** Invites, new codes and deactivations are logged on the customer with the staff user. Accepting an invite is logged with the customer login as the author, shown as "Name (customer app)". The code is never logged.
+
 ## Audit log module
 
 - **Same transaction as the change.** `audit(conn, ctx, {...})` in [`server/src/services/audit.js`](server/src/services/audit.js) writes on the connection of the change it records. A change that rolls back (an error half-way, an outdated edit, an order for stock that isn't there) leaves no audit row; a committed change always has one. Routes that used to write with a single query now run in a transaction for this.
@@ -308,7 +320,7 @@ stockflow/
 │       ├── pages/              # Login, Register, Dashboard, Account, Users
 │       │   ├── admin/          # Users & Settings page, warehouses tab
 │       │   ├── auditLog/       # Audit Log page with filters and before/after rows
-│       │   ├── customers/      # Customer list and detail page with totals and order history
+│       │   ├── customers/      # Customer list and detail page with totals, order history and app logins (AppAccess)
 │       │   ├── dashboard/      # Revenue and top-products charts, low-stock table
 │       │   ├── suppliers/      # Supplier list and detail page with spend, open POs and PO history
 │       │   ├── products/       # Product grid, product/import dialogs, categories tab
@@ -326,10 +338,10 @@ stockflow/
 │   │   ├── seed-data.js        # Product catalog, suppliers, warehouses, demo accounts
 │   │   └── measure-reports.js  # Times the reports and prints EXPLAIN, for the large seed
 │   ├── src/
-│   │   ├── auth/               # permissions.js (role -> permission matrix), middleware.js (JWT + permission checks)
+│   │   ├── auth/               # permissions.js (role -> permission matrix), middleware.js (JWT + permission checks), customerAuth.js (customer app tokens)
 │   │   ├── db/                 # pool.js (MySQL pool + auto-create database), schema.js (tables, created on startup)
 │   │   ├── chat/               # The assistant: read-only lookups per permission (tools.js), the AI assistant, and the basic one without AI
-│   │   ├── routes/             # API routes (health, auth, users, account, categories, products, warehouses, stock, suppliers, customers, purchase and sales orders, audit logs, reports)
+│   │   ├── routes/             # API routes (health, auth, users, account, categories, products, warehouses, stock, suppliers, customers and their app logins, purchase and sales orders, audit logs, reports, chat, customer app sign-in)
 │   │   ├── services/           # Product, stock and order logic, stock ledger (changeStock, transfers, adjustments), audit log, reports, Excel, PDF invoices
 │   │   ├── validators/         # common.js (email/password, cancel reason), product.js (shared by the API and the import), stock.js, orders, contact.js
 │   │   ├── app.js              # Express app: middleware and routes (tests start their own copy)
@@ -387,6 +399,7 @@ node -e "console.log(require('crypto').randomBytes(48).toString('hex'))"
 | `TRUST_PROXY`    | `1`                     | How many proxies sit in front of the server when hosted, so rate limits and the audit log see each visitor's address; `GET /api/health/ip` shows the result |
 | `JWT_SECRET`     | *(required)*            | Secret used to sign login tokens; the server won't start without it |
 | `JWT_EXPIRES_IN` | `1d`                    | How long a login lasts (e.g. `8h`, `7d`)             |
+| `CUSTOMER_JWT_EXPIRES_IN` | `30d`          | How long the customer app stays signed in            |
 | `ALLOW_REGISTRATION` | `true`                | `false` closes sign-up, for a public site; accounts then come from `npm run create-user` |
 | `AI_BASE_URL`    | Gemini's OpenAI-compatible address | The assistant's AI provider (any OpenAI-compatible chat API) |
 | `AI_API_KEY`     | *(empty)*               | The provider's API key, for example a free one from [Google AI Studio](https://aistudio.google.com). Empty: the basic assistant answers |
@@ -479,6 +492,10 @@ Passwords must be at least 8 characters. This is also the way to reset a forgott
 | POST   | `/api/customers`     | `customers.manage` | Create (`name`, `contactName`, `email`, `phone`, `city`, `address`, `notes`); the code is generated |
 | PATCH  | `/api/customers/:id` | `customers.manage` | Edit any fields, or set `isActive` |
 | DELETE | `/api/customers/:id` | `customers.manage` | Delete a customer without orders; one with orders returns `409` (deactivate instead) |
+| GET    | `/api/customers/:id/accounts` | `customers.view` | The customer's app logins: `invited`, `expired`, `active` or `inactive`, and the last sign-in |
+| POST   | `/api/customers/:id/accounts` | `customers.manage` | Invite a person (`name`, `email`); the answer has the one-time `code`, shown only here. `409` if the email already has a login or the customer is inactive |
+| POST   | `/api/customers/:id/accounts/:accountId/invite` | `customers.manage` | A new code: an expired invite or a forgotten password |
+| PATCH  | `/api/customers/:id/accounts/:accountId` | `customers.manage` | Deactivate or reactivate a login (`isActive`) |
 | GET    | `/api/purchase-orders` | `purchase_orders.view` | List with `offset`, `limit`, `sort`, `dir`, `status`, `supplierId`, `warehouseId`, `from`, `to`, `search` |
 | GET    | `/api/purchase-orders/:id` | `purchase_orders.view` | One PO with its lines and who created / approved / received / cancelled it |
 | POST   | `/api/purchase-orders` | `purchase_orders.create` | Create a draft: `supplierId`, `warehouseId`, `expectedDate`, `note`, `items: [{ productId, quantity, unitCost }]` |
@@ -497,6 +514,9 @@ Passwords must be at least 8 characters. This is also the way to reset a forgott
 | GET    | `/api/reports/revenue` | `reports.view` | Revenue, gross profit and orders per period: `group` (`day` or `month`), `from`, `to` |
 | GET    | `/api/reports/top-products` | `reports.view` | Best sellers: `by` (`quantity` or `revenue`), `from`, `to`, `limit` |
 | GET    | `/api/chat/options`  | JWT  | Whether the assistant is on, which one answers (`ai` or `basic`), and the lookups this role may use |
+| POST   | `/api/customer/auth/accept-invite` | Public | Customer app: `email`, `code` and a new `password`; returns a customer token. Rate-limited like login |
+| POST   | `/api/customer/auth/login` | Public | Customer app sign-in; returns a customer token. Rate-limited |
+| GET    | `/api/customer/auth/me` | Customer token | The signed-in customer login and its customer. Staff tokens get `401` |
 | POST   | `/api/chat`          | JWT  | Ask the assistant: `messages: [{ role, content }]` ending with the question (at most 500 characters, 20 messages); the answer streams back as server-sent events. 10 questions a minute and 100 a day per user |
 | GET    | `/api/reports/low-stock` | `stock.view` | Products at or below their minimum, per warehouse: `offset`, `limit` |
 
@@ -520,6 +540,7 @@ The tests run against the database in `server/.env`. Each file creates its own t
 | `rateLimit.test.js` | Successful logins never count; the 11th failed attempt gets `429` |
 | `permissions.test.js` | Each role has exactly the permissions in the table above, and every route answers `403` exactly when it should; admins can't demote themselves |
 | `customers.test.js` | Generated codes; validation; search; totals leave out cancelled orders; a customer with orders can only be deactivated |
+| `customerAccounts.test.js` | Invite → accept → sign in; only a hash of the code is stored; a code works once, with its own email, before it expires; a new code resets a forgotten password and signs out old sessions; customer and staff tokens never open each other's routes; deactivating a login or its customer ends its sessions; the audit log names Staff or the customer login, never the code |
 | `audit.test.js` | One audit row per committed change, with only the changed fields; none for a rolled-back change; no password or hash ever stored; orders, stock moves and role changes logged with details; filters; Admin only |
 | `reports.test.js` | Revenue and profit per day and month with exact cents; cancelled orders left out; empty days as 0; top products; low stock; Staff never get revenue |
 | `apiDocs.test.js` | Every route is documented and every documented endpoint exists; a role without the documented permission gets `403`; the docs page is served |
@@ -534,7 +555,7 @@ The tests run against the database in `server/.env`. Each file creates its own t
 
 ### Browser tests
 
-[Playwright](https://playwright.dev) tests in [`e2e/`](e2e/) use the real site in a browser, so they also cover the React pages. They start their own copy of the API and the client on separate ports, so they can run next to `npm run dev`, and use the database in `server/.env`, so MySQL must be running. Run them against a local database only, because they create temporary accounts and data in it (named `E2E`, deleted before and after each run). The 75 tests run one file at a time, each file in its own browser window, which closes when the file is done. Their API raises the request limit (`API_RATE_LIMIT`), because a whole test run comes from one address; the normal limit is unchanged.
+[Playwright](https://playwright.dev) tests in [`e2e/`](e2e/) use the real site in a browser, so they also cover the React pages. They start their own copy of the API and the client on separate ports, so they can run next to `npm run dev`, and use the database in `server/.env`, so MySQL must be running. Run them against a local database only, because they create temporary accounts and data in it (named `E2E`, deleted before and after each run). The 76 tests run one file at a time, each file in its own browser window, which closes when the file is done. Their API raises the request limit (`API_RATE_LIMIT`), because a whole test run comes from one address; the normal limit is unchanged.
 
 ```bash
 npx playwright install chromium   # once, downloads the browser
@@ -548,7 +569,7 @@ npm run test:e2e:ui               # step through the test in Playwright's window
 | `admin.spec.js` | With two people signed in: a role change reaches a logged-in user without logging them out; a deactivated user is logged out on their next click and can return when reactivated; Admins can't change their own role or deactivate themselves; a role change appears in the Audit Log with who did it and the values before and after; the log's filters narrow an order's entries and its link opens the order |
 | `chat.spec.js` | The header shows which assistant is on; an answer's link opens its page; a click outside closes the window and still works; several chats are saved, switched between and deleted, and survive a reload; Staff are refused what they can't see; the window can be resized by dragging or with the arrow keys, is remembered, stops at the screen's height and resets on a double-click |
 | `auth.spec.js` | Sign in and log out; a wrong password shows an error; a protected page asks for login and then returns to that page; the session survives a reload; a new account registers as Staff; with sign-up closed, the pages stop offering it. |
-| `customers-suppliers.spec.js` | For both: add through the form with a generated code, find it in the list, edit it; with no orders it can be deleted, with orders only deactivated. Customer revenue leaves out cancelled orders; supplier spend counts only received orders, with approved ones as open; Staff can add a customer from inside the sales order form, with the typed name filled in; a new purchase order from a supplier page has that supplier picked |
+| `customers-suppliers.spec.js` | For both: add through the form with a generated code, find it in the list, edit it; with no orders it can be deleted, with orders only deactivated. Customer revenue leaves out cancelled orders; supplier spend counts only received orders, with approved ones as open; Staff can add a customer from inside the sales order form, with the typed name filled in; Staff invite a customer to the app, see the code once, the code works only once, and a login can be deactivated; a new purchase order from a supplier page has that supplier picked |
 | `dashboard.spec.js` | KPI cards go up after a sale and open their pages; the revenue chart switches between days and months and between chart and table, with numbers matching the report; a date range filters it, and an impossible one shows an error; top products rank by quantity or revenue over a chosen period; the low-stock table lists a short product and View all opens the filtered stock page; Admins see the API and database status; the greeting follows the time of day |
 | `products.spec.js` | Add a product through the form; form errors show and it stays open; search finds only the match; a price edited in the grid saves and the margin follows; **two tabs: the second save is refused, loads the latest version and overwrites nothing**; export follows the search, and an edited file imports back; a file with one bad row imports nothing; Managers see cost and margin, while Staff see neither on the screen or in the export, and can't change anything |
 | `purchase-orders.spec.js` | Draft, approve and receive through the screens, with stock going up only on receipt; a draft can be edited; cancelling needs a reason and changes no stock; if someone else approved it first, the page refuses and shows the latest status; an approved order can't be opened for editing |
@@ -663,7 +684,7 @@ Progress is tracked on the [project board](https://github.com/users/qhao15/proje
 
 **[v0.6 Customer app](https://github.com/qhao15/stockflow/milestone/6)**
 
-- [ ] Customer accounts: Staff invite customers, who then sign in ([#50](https://github.com/qhao15/stockflow/issues/50))
+- [x] Customer accounts: Staff invite customers, who then sign in ([#50](https://github.com/qhao15/stockflow/issues/50))
 - [ ] Customer API: products, the customer's own orders, invoices and profile ([#51](https://github.com/qhao15/stockflow/issues/51))
 - [ ] Customer orders: pending until Staff confirm or reject them ([#52](https://github.com/qhao15/stockflow/issues/52))
 - [ ] Flutter customer app in `mobile/` ([#53](https://github.com/qhao15/stockflow/issues/53))

@@ -17,6 +17,7 @@ import { StatusChip } from '../salesOrders/status';
 import ContactDialog from '../../components/ContactDialog';
 import AuditHistory from '../../components/AuditHistory';
 import { Field, Stat } from '../../components/DetailParts';
+import AppAccess from './AppAccess';
 
 const PAGE_SIZE = 20;
 
@@ -33,6 +34,8 @@ export default function CustomerDetail() {
   const [deleting, setDeleting] = useState(false);
   const [busy, setBusy] = useState(false);
   const [toast, setToast] = useState(null);
+  // Bumped when an app login changes, so the History card shows it.
+  const [historyKey, setHistoryKey] = useState(0);
 
   const load = useCallback(() => {
     api
@@ -154,7 +157,10 @@ export default function CustomerDetail() {
             </CardContent>
           </Card>
           <Box sx={{ mt: 3 }}>
-            <AuditHistory entity="customer" entityId={customer.id} reloadKey={customer.updatedAt} />
+            <AppAccess customer={customer} canManage={canManage} onChange={() => setHistoryKey((k) => k + 1)} />
+          </Box>
+          <Box sx={{ mt: 3 }}>
+            <AuditHistory entity="customer" entityId={customer.id} reloadKey={`${customer.updatedAt}-${historyKey}`} />
           </Box>
         </Grid>
 
