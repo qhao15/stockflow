@@ -22,7 +22,7 @@
     "express-rate-limit": "^8.7.5",
     "jsonwebtoken": "^9.0.3",
     "multer": "^2.5.0",
-    "mysql2": "^3.11.3",
+    "mysql2": "^3.25.0",
     "pdfkit": "^0.21.0",
     "swagger-ui-express": "^5.0.1"
   },
