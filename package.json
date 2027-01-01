@@ -10,6 +10,6 @@
   },
   "devDependencies": {
     "@playwright/test": "^1.65.1",
-    "concurrently": "^10.0.7"
+    "concurrently": "^10.1.0"
   }
 }
